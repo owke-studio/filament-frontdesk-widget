@@ -51,6 +51,13 @@ it('hides everything when the panel hides it, or frontdesk has no URL or token',
     'no token' => fn () => config(['frontdesk-widget.token' => '']),
 ]);
 
+it('shows nothing to a visitor who is not signed in, without asking visible()', function (): void {
+    FrontdeskWidget::get()->visible(fn (): bool => auth()->user()->email !== '');
+    auth()->logout();
+
+    get('/admin/login')->assertOk()->assertDontSee(WIDGET_PARTS, escape: false);
+});
+
 it('never puts the token in the page', function (): void {
     get('/admin')->assertSee(WIDGET_PARTS, escape: false)->assertDontSee('connected-app-token');
 });

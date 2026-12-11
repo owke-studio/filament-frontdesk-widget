@@ -51,7 +51,9 @@ final class FrontdeskWidget implements Plugin
 
     public function isVisible(): bool
     {
-        return Frontdesk::fromConfig()->isConfigured() && (bool) $this->evaluate($this->visible);
+        return Frontdesk::fromConfig()->isConfigured()
+            && filament()->auth()->check()
+            && (bool) $this->evaluate($this->visible);
     }
 
     public function register(Panel $panel): void

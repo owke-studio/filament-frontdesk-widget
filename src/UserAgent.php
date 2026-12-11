@@ -5,6 +5,8 @@ namespace OwkeStudio\FilamentFrontdeskWidget;
 final readonly class UserAgent
 {
     private const array BROWSERS = [
+        'EdgiOS' => 'Edge',
+        'EdgA' => 'Edge',
         'Edg' => 'Edge',
         'OPR' => 'Opera',
         'Firefox' => 'Firefox',
@@ -28,7 +30,7 @@ final readonly class UserAgent
     public function browser(): ?string
     {
         foreach (self::BROWSERS as $token => $name) {
-            if (preg_match("~\\b{$token}/(\\d+)~", $this->agent, $match) === 1) {
+            if (preg_match("~\\b{$token}/(\\d{1,5})~", $this->agent, $match) === 1) {
                 return "{$name} {$match[1]}";
             }
         }

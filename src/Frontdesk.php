@@ -17,7 +17,8 @@ use SensitiveParameter;
  * @phpstan-type FormField array{name: string, label: string, prompt: string|null, required: bool, max_length: int|null}
  * @phpstan-type FormKind array{value: string, action: string, description: string, fields: list<FormField>}
  * @phpstan-type FormPriority array{value: string, label: string, description: string}
- * @phpstan-type TicketForm array{kinds: list<FormKind>, title: FormField, priorities: list<FormPriority>, default_priority: string}
+ * @phpstan-type ScreenshotLimits array{types: list<string>, extensions: list<string>, max_size: int}
+ * @phpstan-type TicketForm array{kinds: list<FormKind>, title: FormField, priorities: list<FormPriority>, default_priority: string, screenshot: ScreenshotLimits}
  */
 final readonly class Frontdesk
 {
@@ -35,8 +36,8 @@ final readonly class Frontdesk
         $token = config('frontdesk-widget.token');
 
         return new self(
-            is_string($url) && $url !== '' ? rtrim($url, '/') : null,
-            is_string($token) && $token !== '' ? $token : null,
+            is_string($url) && trim($url) !== '' ? rtrim(trim($url), '/') : null,
+            is_string($token) && trim($token) !== '' ? trim($token) : null,
         );
     }
 
@@ -86,6 +87,7 @@ final readonly class Frontdesk
 
         return RaisedTicket::fromResponse(
             $request->post('tickets', self::multipartFields($ticket))->throw()->json(),
+            (string) $this->url,
         );
     }
 
@@ -118,6 +120,12 @@ final readonly class Frontdesk
             'priorities.*.label' => ['required', 'string'],
             'priorities.*.description' => ['required', 'string'],
             'default_priority' => ['required', 'string'],
+            'screenshot' => ['required', 'array'],
+            'screenshot.types' => ['required', 'list'],
+            'screenshot.types.*' => ['string'],
+            'screenshot.extensions' => ['required', 'list'],
+            'screenshot.extensions.*' => ['string'],
+            'screenshot.max_size' => ['required', 'integer', 'min:1'],
         ])->validate();
     }
 

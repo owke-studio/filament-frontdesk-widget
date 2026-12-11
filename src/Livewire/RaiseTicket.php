@@ -25,6 +25,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Features\SupportFileUploads\WithFileUploads;
 use OwkeStudio\FilamentFrontdeskWidget\Frontdesk;
@@ -35,10 +36,13 @@ use UnexpectedValueException;
 /**
  * @phpstan-import-type TicketForm from Frontdesk
  * @phpstan-import-type FormField from Frontdesk
+ * @phpstan-import-type ScreenshotLimits from Frontdesk
  */
 final class RaiseTicket extends Component implements HasActions, HasSchemas
 {
-    use InteractsWithActions;
+    use InteractsWithActions {
+        unmountAction as private unmountFilamentAction;
+    }
     use InteractsWithSchemas;
     use WithFileUploads;
 
@@ -47,6 +51,8 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
     private const string BUG = 'bug';
 
     private const int MAX_CONSOLE_ERRORS = 20;
+
+    public const string SENT_EVENT = 'frontdesk-widget-sent';
 
     /** @var TicketForm|array{} */
     #[Locked]
@@ -77,26 +83,47 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
         abort_unless(FrontdeskWidget::get()->isVisible(), 403);
 
         if (! $hasScreenshot) {
-            $this->screenshot = null;
+            $this->discardScreenshot();
         }
 
         try {
             $this->ticketForm = Frontdesk::fromConfig()->ticketForm();
         } catch (ConnectionException | RequestException | ValidationException) {
+            $this->discardScreenshot();
             $this->notifyFailure(__("frontdesk can't be reached just now. Try again in a minute."));
 
             return;
         }
 
+        $this->discardScreenshotUnlessWithin($this->ticketForm['screenshot']);
         $this->page = $this->pageContext($page);
         $this->idempotencyKey = (string) Str::uuid();
 
         $this->mountAction('raiseTicket');
     }
 
-    public function removeScreenshot(): void
+    public function updatedScreenshot(): void
     {
-        $this->screenshot = null;
+        if (! FrontdeskWidget::get()->isVisible()) {
+            $this->discardScreenshot();
+
+            abort(403);
+        }
+
+        try {
+            $this->discardScreenshotUnlessWithin(Frontdesk::fromConfig()->ticketForm()['screenshot']);
+        } catch (ConnectionException | RequestException | ValidationException) {
+            $this->discardScreenshot();
+        }
+    }
+
+    public function unmountAction(bool | string | null $cancelParentActions = null): void
+    {
+        $this->unmountFilamentAction($cancelParentActions);
+
+        if ($this->mountedActions === []) {
+            $this->forgetTicket();
+        }
     }
 
     public function raiseTicketAction(): Action
@@ -105,7 +132,9 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
             ->modalHeading(__('Raise a ticket'))
             ->modalSubmitActionLabel(__('Send'))
             ->slideOver()
-            ->visible(fn (): bool => FrontdeskWidget::get()->isVisible())
+            ->visible(fn (): bool => $this->ticketForm !== []
+                && $this->idempotencyKey !== null
+                && FrontdeskWidget::get()->isVisible())
             ->fillForm(fn (): array => $this->initialState())
             ->schema(fn (): array => $this->formComponents())
             ->action(fn (array $data, Action $action) => $this->send($data, $action));
@@ -174,8 +203,8 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
                             ->label(__('Remove'))
                             ->color('danger')
                             ->link()
-                            ->action(fn () => $this->removeScreenshot()),
-                    ]),
+                            ->action(fn () => $this->discardScreenshot()),
+                    ])->key('screenshotActions'),
                 ])
                 ->visible(fn (): bool => $this->screenshot !== null),
         ];
@@ -200,7 +229,7 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
     private function send(array $data, Action $action): void
     {
         $user = filament()->auth()->user();
-        $release = config('frontdesk-widget.release');
+        $this->discardScreenshotUnlessWithin($this->ticketForm['screenshot'] ?? null);
 
         try {
             $raised = Frontdesk::fromConfig()->raiseTicket(
@@ -210,7 +239,7 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
                         'name' => $user === null ? null : filament()->getUserName($user),
                         'email' => data_get($user, 'email'),
                     ],
-                    'context' => [...$this->page, 'release' => is_string($release) ? $release : null],
+                    'context' => [...$this->page, 'release' => self::text(config('frontdesk-widget.release'), 255)],
                 ],
                 $this->screenshot,
                 (string) $this->idempotencyKey,
@@ -231,7 +260,7 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
             ->success()
             ->title(__('Raised :reference', ['reference' => $raised->reference]));
 
-        if ($raised->reporterHasAccount) {
+        if ($raised->reporterHasAccount && $raised->url !== null) {
             $notification->actions([
                 Action::make('open')
                     ->label(__('Open in frontdesk'))
@@ -241,19 +270,68 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
 
         $notification->send();
 
-        $this->screenshot = null;
+        $this->forgetTicket();
+        $this->dispatch(self::SENT_EVENT);
+    }
+
+    private function forgetTicket(): void
+    {
+        $this->discardScreenshot();
+        $this->ticketForm = [];
+        $this->page = [];
         $this->idempotencyKey = null;
+    }
+
+    private function discardScreenshot(): void
+    {
+        if ($this->screenshot === null) {
+            return;
+        }
+
+        // Livewire keeps a .json sidecar beside each upload, which delete() leaves behind.
+        FileUploadConfiguration::storage()->delete(FileUploadConfiguration::path($this->screenshot->getFilename() . '.json'));
+        $this->screenshot->delete();
+        $this->screenshot = null;
+    }
+
+    /**
+     * @param  ScreenshotLimits|null  $limits
+     */
+    private function discardScreenshotUnlessWithin(?array $limits): void
+    {
+        $screenshot = $this->screenshot;
+
+        if ($screenshot === null) {
+            return;
+        }
+
+        $fits = $limits !== null
+            && $screenshot->exists()
+            && in_array($screenshot->getMimeType(), $limits['types'], true)
+            && in_array($screenshot->guessExtension(), $limits['extensions'], true)
+            && $screenshot->getSize() <= $limits['max_size'];
+
+        if (! $fits) {
+            $this->discardScreenshot();
+        }
     }
 
     private function refusal(RequestException $exception): string
     {
-        $errors = $exception->response->json('errors');
+        $response = $exception->response;
+        $retry = __("frontdesk couldn't take the ticket just now. Try again: it won't make a second ticket.");
 
-        if ($exception->response->status() !== 422 || ! is_array($errors)) {
-            return __("frontdesk couldn't take the ticket just now. Try again: it won't make a second ticket.");
+        if ($response->status() !== 422) {
+            return $retry;
         }
 
-        return collect($errors)->flatten()->filter(fn (mixed $error): bool => is_string($error))->implode(' ');
+        $errors = collect(Arr::wrap($response->json('errors')))
+            ->flatten()
+            ->filter(fn (mixed $error): bool => is_string($error) && trim($error) !== '');
+
+        return $errors->isNotEmpty()
+            ? $errors->implode(' ')
+            : (self::text($response->json('message'), 1000) ?? $retry);
     }
 
     private function notifyFailure(string $body): void
@@ -277,13 +355,16 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
         $errors = is_array($page['console_errors'] ?? null) ? $page['console_errors'] : [];
 
         return [
-            'url' => $url !== null && preg_match('~^https?://~i', $url) === 1 ? $url : null,
+            'url' => $url !== null && Str::isUrl($url, ['http', 'https']) ? $url : null,
             'page_title' => self::text($page['title'] ?? null, 255),
             'browser' => $agent->browser(),
             'os' => $agent->os(),
             'viewport' => self::text($page['viewport'] ?? null, 50),
             'console_errors' => array_slice(
-                array_values(array_filter(array_map(fn (mixed $error): ?string => self::text($error, 1000), $errors))),
+                array_values(array_filter(
+                    array_map(fn (mixed $error): ?string => self::text($error, 1000), $errors),
+                    fn (?string $error): bool => $error !== null,
+                )),
                 -self::MAX_CONSOLE_ERRORS,
             ),
         ];

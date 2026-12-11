@@ -14,9 +14,12 @@
 
             try {
                 const screenshot = await this.capture()
-                const hasScreenshot = screenshot !== null && await new Promise((resolve) => {
-                    $wire.upload('screenshot', screenshot, () => resolve(true), () => resolve(false))
-                })
+                const hasScreenshot = screenshot !== null && await Promise.race([
+                    new Promise((resolve) => {
+                        $wire.upload('screenshot', screenshot, () => resolve(true), () => resolve(false), () => {}, () => resolve(false))
+                    }),
+                    new Promise((resolve) => setTimeout(() => resolve(false), 30000)),
+                ])
 
                 await $wire.open(
                     {

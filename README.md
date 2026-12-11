@@ -40,10 +40,10 @@ FrontdeskWidget::make()
     ->renderHook(PanelsRenderHook::TOPBAR_END);
 ```
 
-- `visible()` takes a boolean or a closure. The plugin evaluates it when the page renders and again when the ticket is sent. It shows the button to everyone who can use the panel by default.
+- `visible()` takes a boolean or a closure. The plugin evaluates it, only for a signed-in user, when the page renders and again when the ticket is sent. It shows the button to everyone who can use the panel by default, and never on the login page.
 - `renderHook()` names the [render hook](https://filamentphp.com/docs/5.x/advanced/render-hooks) the button goes in. It defaults to `PanelsRenderHook::USER_MENU_BEFORE`, in the top bar beside the user menu.
 
-The plugin sends the signed-in user's name, from Filament, and their `email` attribute as the reporter. frontdesk makes a person in the client with that confirmed email the reporter, and otherwise records a reporter without an account. The confirmation links to the ticket only when the reporter has an account.
+The plugin sends the signed-in user's name, from Filament, and their `email` attribute as the reporter. frontdesk makes a person in the client with that confirmed email the reporter, and otherwise records a reporter without an account. The confirmation links to the ticket only when the reporter has an account. Once a ticket is sent, or the person logs out, the widget forgets the console errors it kept.
 
 ## Working on it
 

@@ -1,8 +1,11 @@
 <?php
 
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
 use Livewire\Livewire;
 use OwkeStudio\FilamentFrontdeskWidget\Frontdesk;
 use OwkeStudio\FilamentFrontdeskWidget\FrontdeskWidget;
@@ -18,8 +21,14 @@ const SAFARI_ON_A_MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWe
 
 beforeEach(function (): void {
     Http::preventStrayRequests();
+    Storage::fake(FileUploadConfiguration::disk());
     actingAs(User::factory()->create());
 });
+
+function uploadsKept(): int
+{
+    return count(FileUploadConfiguration::storage()->allFiles(FileUploadConfiguration::path()));
+}
 
 /**
  * @return array<string, mixed>
@@ -34,11 +43,11 @@ function thePage(): array
     ];
 }
 
-function raised(bool $reporterHasAccount = true): mixed
+function raised(bool $reporterHasAccount = true, mixed $url = 'https://frontdesk.test/tickets/123'): mixed
 {
     return Http::response([
         'reference' => 'GA-123',
-        'url' => 'https://frontdesk.test/tickets/123',
+        'url' => $url,
         'reporter_has_account' => $reporterHasAccount,
     ], 201);
 }
@@ -202,7 +211,8 @@ it('confirms the ticket, with a link to it when the reporter has a frontdesk acc
         ->call('open', thePage(), false)
         ->fillForm(aBug())
         ->callMountedAction()
-        ->assertActionNotMounted('raiseTicket');
+        ->assertActionNotMounted('raiseTicket')
+        ->assertDispatched(RaiseTicket::SENT_EVENT);
 
     $confirmation = sentNotifications()->sole();
 
@@ -211,6 +221,27 @@ it('confirms the ticket, with a link to it when the reporter has a frontdesk acc
         ->and(array_map(fn (array $action): array => [$action['label'], $action['url']], $confirmation['actions']))
         ->toBe($hasAccount ? [['Open in frontdesk', 'https://frontdesk.test/tickets/123']] : []);
 })->with(['with an account' => true, 'without one' => false]);
+
+it('links to the ticket only at an address on frontdesk', function (mixed $url): void {
+    Http::fake([FORM_URL => Http::response(ticketForm()), TICKETS_URL => raised(url: $url)]);
+
+    Livewire::test(RaiseTicket::class)
+        ->call('open', thePage(), false)
+        ->fillForm(aBug())
+        ->callMountedAction()
+        ->assertActionNotMounted('raiseTicket');
+
+    $confirmation = sentNotifications()->sole();
+
+    expect($confirmation['title'])->toBe('Raised GA-123')
+        ->and($confirmation['actions'])->toBe([]);
+})->with([
+    'a script' => ['javascript:alert(1)'],
+    'another host' => ['https://frontdesk.test.example.com/tickets/123'],
+    'another scheme' => ['http://frontdesk.test/tickets/123'],
+    'not an address' => ['https://frontdesk.test/tickets/ 123'],
+    'no address' => [null],
+]);
 
 it('keeps the form and what was typed when frontdesk fails, and a retry sends the same idempotency key', function (
     mixed $failure,
@@ -226,7 +257,8 @@ it('keeps the form and what was typed when frontdesk fails, and a retry sends th
         ->fillForm(aBug())
         ->callMountedAction()
         ->assertActionMounted('raiseTicket')
-        ->assertSchemaStateSet(['title' => 'Certificates print blank', 'details.steps' => 'Open an award and print its certificates.']);
+        ->assertSchemaStateSet(['title' => 'Certificates print blank', 'details.steps' => 'Open an award and print its certificates.'])
+        ->assertNotDispatched(RaiseTicket::SENT_EVENT);
 
     $error = sentNotifications()->sole();
     expect($error['title'])->toBe("The ticket wasn't sent")
@@ -244,9 +276,16 @@ it('keeps the form and what was typed when frontdesk fails, and a retry sends th
 })->with([
     'frontdesk is down' => [fn () => Http::response(['message' => 'Server Error'], 503), "won't make a second ticket"],
     'too many tickets' => [fn () => Http::response(['message' => 'Too Many Attempts.'], 429), "won't make a second ticket"],
+    'the token is refused' => [fn () => Http::response(['message' => 'Unauthenticated.'], 401), "won't make a second ticket"],
+    "the token can't raise tickets" => [fn () => Http::response(['message' => 'Invalid ability provided.'], 403), "won't make a second ticket"],
+    'a reply without a reference' => [fn () => Http::response(['url' => 'https://frontdesk.test/tickets/123'], 201), "won't make a second ticket"],
     'frontdesk refuses it' => [
         fn () => Http::response(['message' => 'Invalid.', 'errors' => ['reporter.email' => ["The reporter's email field must be a valid email address."]]], 422),
         "The reporter's email field must be a valid email address.",
+    ],
+    'frontdesk refuses it without naming a field' => [
+        fn () => Http::response(['message' => 'This connected app has been switched off.', 'errors' => []], 422),
+        'This connected app has been switched off.',
     ],
 ]);
 
@@ -262,26 +301,90 @@ it("keeps the form when frontdesk can't be reached", function (): void {
         ->assertNotified("The ticket wasn't sent");
 });
 
-it('sends the screenshot with the ticket, and none once it has been removed', function (): void {
+it('sends the screenshot with the ticket, and none once Remove is clicked, keeping no upload either way', function (): void {
     Http::fake([FORM_URL => Http::response(ticketForm()), TICKETS_URL => raised()]);
 
-    Livewire::test(RaiseTicket::class)
+    $widget = Livewire::test(RaiseTicket::class)
         ->set('screenshot', aScreenshot())
         ->call('open', thePage(), true)
         ->assertMountedActionModalSee(['Screenshot', 'Remove'])
         ->fillForm(aBug())
-        ->callMountedAction()
-        ->set('screenshot', aScreenshot())
-        ->call('open', thePage(), true)
-        ->call('removeScreenshot')
-        ->assertMountedActionModalDontSee('Remove')
-        ->fillForm(aBug())
         ->callMountedAction();
+
+    expect(uploadsKept())->toBe(0);
+
+    $widget->set('screenshot', aScreenshot())
+        ->call('open', thePage(), true)
+        ->callAction(TestAction::make('removeScreenshot')->schemaComponent('screenshotActions', schema: 'mountedActionSchema0'))
+        ->assertActionMounted('raiseTicket')
+        ->assertMountedActionModalDontSee('Remove');
+
+    expect(uploadsKept())->toBe(0);
+
+    $widget->fillForm(aBug())->callMountedAction();
 
     [$withScreenshot, $withoutScreenshot] = ticketsSent();
 
     expect($withScreenshot->hasFile('screenshot', filename: 'screenshot.png'))->toBeTrue()
         ->and($withoutScreenshot->hasFile('screenshot'))->toBeFalse();
+});
+
+it('forgets the form and deletes the screenshot when the person closes it', function (): void {
+    Http::fake([FORM_URL => Http::response(ticketForm())]);
+
+    Livewire::test(RaiseTicket::class)
+        ->set('screenshot', aScreenshot())
+        ->call('open', thePage(), true)
+        ->call('unmountAction')
+        ->assertActionNotMounted('raiseTicket')
+        ->assertSet('screenshot', null)
+        ->assertSet('idempotencyKey', null);
+
+    expect(uploadsKept())->toBe(0);
+});
+
+it("turns away and deletes a screenshot frontdesk wouldn't take", function (Closure $file, array $form): void {
+    Http::fake([FORM_URL => Http::response($form)]);
+
+    Livewire::test(RaiseTicket::class)
+        ->set('screenshot', $file())
+        ->assertSet('screenshot', null)
+        ->call('open', thePage(), true)
+        ->assertActionMounted('raiseTicket')
+        ->assertMountedActionModalDontSee('Remove');
+
+    expect(uploadsKept())->toBe(0);
+})->with([
+    'a text file' => [fn () => UploadedFile::fake()->createWithContent('notes.txt', 'Not a picture.'), ticketForm()],
+    'an SVG' => [fn () => UploadedFile::fake()->createWithContent('screenshot.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>'), ticketForm()],
+    'a picture over the size frontdesk takes' => [fn () => aScreenshot(), array_replace_recursive(ticketForm(), ['screenshot' => ['max_size' => 10]])],
+]);
+
+it('opens the form only through open(), and not again after a send', function (): void {
+    Http::fake([FORM_URL => Http::response(ticketForm()), TICKETS_URL => raised()]);
+
+    Livewire::test(RaiseTicket::class)
+        ->call('mountAction', 'raiseTicket')
+        ->assertActionNotMounted('raiseTicket')
+        ->call('open', thePage(), false)
+        ->fillForm(aBug())
+        ->callMountedAction()
+        ->call('mountAction', 'raiseTicket')
+        ->assertActionNotMounted('raiseTicket');
+
+    expect(ticketsSent())->toHaveCount(1)
+        ->and(ticketsSent()[0]->header('Idempotency-Key')[0] ?? '')->not->toBeEmpty();
+});
+
+it('turns away a visitor who is not signed in', function (): void {
+    Http::fake([FORM_URL => Http::response(ticketForm())]);
+    auth()->logout();
+
+    Livewire::test(RaiseTicket::class)->call('open', thePage(), false)->assertForbidden();
+    Livewire::test(RaiseTicket::class)->set('screenshot', aScreenshot())->assertForbidden();
+
+    expect(uploadsKept())->toBe(0);
+    Http::assertNothingSent();
 });
 
 it("drops an earlier screenshot when the page couldn't take a new one", function (): void {
@@ -337,3 +440,14 @@ it("keeps only what frontdesk takes from the page's context", function (): void 
         ->and(array_values(array_filter($fields, fn (string $name): bool => str_starts_with($name, 'context[console_errors]'), ARRAY_FILTER_USE_KEY)))
         ->toBe(array_map(fn (int $error): string => "Error {$error}", range(5, 24)));
 });
+
+it("sends the page's address only when frontdesk would take it", function (string $url): void {
+    Http::fake([FORM_URL => Http::response(ticketForm()), TICKETS_URL => raised()]);
+
+    Livewire::test(RaiseTicket::class)
+        ->call('open', [...thePage(), 'url' => $url], false)
+        ->fillForm(aBug())
+        ->callMountedAction();
+
+    expect(multipartFields(ticketsSent()[0]))->not->toHaveKey('context[url]');
+})->with(['a script' => 'javascript:alert(1)', 'not an address' => 'https://not an address', 'another scheme' => 'ftp://ark.test/awards/12']);
