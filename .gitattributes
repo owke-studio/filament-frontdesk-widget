@@ -1,0 +1,16 @@
+/.editorconfig          export-ignore
+/.gitattributes         export-ignore
+/.github                export-ignore
+/.gitignore             export-ignore
+/.lab                   export-ignore
+/compose.yaml           export-ignore
+/package.json           export-ignore
+/package-lock.json      export-ignore
+/phpstan.neon.dist      export-ignore
+/phpunit.xml.dist       export-ignore
+/pint.json              export-ignore
+/testbench.yaml         export-ignore
+/tests                  export-ignore
+/workbench              export-ignore
+
+/resources/dist/**      linguist-generated

@@ -1,0 +1,174 @@
+{
+    "kinds": [
+        {
+            "value": "question",
+            "label": "Question",
+            "action": "Ask a question",
+            "description": "Ask for an answer or advice, not a change to a system.",
+            "fields": [
+                {
+                    "name": "details.question",
+                    "label": "Question",
+                    "prompt": "What would you like to know?",
+                    "required": true,
+                    "max_length": 10000,
+                    "required_with": null
+                }
+            ]
+        },
+        {
+            "value": "bug",
+            "label": "Bug",
+            "action": "Report a bug",
+            "description": "A system doesn't behave as it should.",
+            "fields": [
+                {
+                    "name": "details.what_happened",
+                    "label": "What happened",
+                    "prompt": "What went wrong? Include any message you saw.",
+                    "required": true,
+                    "max_length": 10000,
+                    "required_with": null
+                },
+                {
+                    "name": "details.expected",
+                    "label": "What was expected",
+                    "prompt": "What should it have done?",
+                    "required": true,
+                    "max_length": 10000,
+                    "required_with": null
+                },
+                {
+                    "name": "details.steps",
+                    "label": "Steps to reproduce",
+                    "prompt": "What did you do, step by step, before it happened?",
+                    "required": true,
+                    "max_length": 10000,
+                    "required_with": null
+                },
+                {
+                    "name": "details.where",
+                    "label": "Where it happened",
+                    "prompt": "The page, screen or address",
+                    "required": true,
+                    "max_length": 10000,
+                    "required_with": null
+                }
+            ]
+        },
+        {
+            "value": "change",
+            "label": "Change",
+            "action": "Ask for a change",
+            "description": "Alter something a system already does.",
+            "fields": [
+                {
+                    "name": "details.now",
+                    "label": "What the system does now",
+                    "prompt": "What does it do today?",
+                    "required": true,
+                    "max_length": 10000,
+                    "required_with": null
+                },
+                {
+                    "name": "details.wanted",
+                    "label": "What it should do",
+                    "prompt": "What should it do instead?",
+                    "required": true,
+                    "max_length": 10000,
+                    "required_with": null
+                }
+            ]
+        },
+        {
+            "value": "feature",
+            "label": "Feature",
+            "action": "Ask for a feature",
+            "description": "Ask for something a system doesn't do yet.",
+            "fields": [
+                {
+                    "name": "details.need",
+                    "label": "What's needed",
+                    "prompt": "What should the system be able to do?",
+                    "required": true,
+                    "max_length": 10000,
+                    "required_with": null
+                },
+                {
+                    "name": "details.why",
+                    "label": "Why it's needed",
+                    "prompt": "What will it help you do, and who for?",
+                    "required": true,
+                    "max_length": 10000,
+                    "required_with": null
+                }
+            ]
+        }
+    ],
+    "title": {
+        "name": "title",
+        "label": "Title",
+        "prompt": null,
+        "required": true,
+        "max_length": 255,
+        "required_with": null
+    },
+    "priorities": [
+        {
+            "value": "low",
+            "label": "Low",
+            "description": "Whenever there's time. Nothing is held up by it.",
+            "colour": "neutral"
+        },
+        {
+            "value": "normal",
+            "label": "Normal",
+            "description": "Needed soon, but work carries on without it.",
+            "colour": "ink"
+        },
+        {
+            "value": "high",
+            "label": "High",
+            "description": "It's getting in the way of work and there's no easy way round it.",
+            "colour": "warning"
+        },
+        {
+            "value": "urgent",
+            "label": "Urgent",
+            "description": "A live system is broken or work has stopped, and it can't wait.",
+            "colour": "destructive"
+        }
+    ],
+    "default_priority": "normal",
+    "needed_by": {
+        "name": "needed_by",
+        "label": "Needed by",
+        "prompt": null,
+        "required": false,
+        "max_length": null,
+        "required_with": null
+    },
+    "needed_by_reason": {
+        "name": "needed_by_reason",
+        "label": "Why it's needed by then",
+        "prompt": null,
+        "required": false,
+        "max_length": 2000,
+        "required_with": "needed_by"
+    },
+    "screenshot": {
+        "types": [
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+        ],
+        "extensions": [
+            "png",
+            "jpg",
+            "jpeg",
+            "webp"
+        ],
+        "max_size": 52428800,
+        "guidance": "Send the screenshot as a PNG, JPEG or WebP image of up to 50 MB."
+    }
+}

@@ -1,0 +1,32 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: docker
+    directory: /.lab/image
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: library/php
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: library/composer
+        update-types: ["version-update:semver-major"]
+      - dependency-name: library/node
+        update-types: ["version-update:semver-major"]

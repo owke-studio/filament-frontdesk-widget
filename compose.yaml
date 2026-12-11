@@ -1,0 +1,20 @@
+name: filament-frontdesk-widget
+
+services:
+  workspace:
+    build: .lab/image
+    image: filament-frontdesk-widget-toolchain:${LAB_IMAGE_TAG:-dev}
+    pull_policy: build
+    command: ["sleep", "infinity"]
+    volumes:
+      - .:/workspace
+      - cache:/cache
+    working_dir: /workspace
+    environment:
+      COMPOSER_CACHE_DIR: /cache/composer
+      npm_config_cache: /cache/npm
+    healthcheck:
+      test: ["CMD", "php", "--version"]
+
+volumes:
+  cache:
