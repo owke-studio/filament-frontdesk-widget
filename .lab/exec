@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Runs a command in this project's toolchain, in its containers wherever it is:
+#   .lab/exec [--in <service>] <command>...
+# owke-studio/lab's docs/projects.md is the contract. Every project's copy is the same.
+set -euo pipefail
+
+# On home-lab, in the checkout's own pod.
+if command -v lab-exec >/dev/null 2>&1; then exec lab-exec "$@"; fi
+
+service=workspace
+if [ "${1:-}" = --in ]; then service=$2 && shift 2; fi
+
+# Already inside one of the containers, such as a shell from .lab/exec bash.
+if [ -e /.dockerenv ] || [ -e /run/.containerenv ]; then
+  [ "$service" = workspace ] || { echo ".lab/exec: --in only works outside the containers" >&2; exit 2; }
+  exec "$@"
+fi
+
+# Elsewhere, such as a Mac or CI, with docker compose. The image is named by its recipe's hash, so a
+# changed recipe builds a new one.
+prefix=$(git rev-parse --show-prefix)
+cd "$(git rev-parse --show-toplevel)"
+LAB_IMAGE_TAG=$(cd .lab/image && find . -type f -print0 | LC_ALL=C sort -z |
+  xargs -0 shasum -a 256 | shasum -a 256 | cut -c1-12)
+export LAB_IMAGE_TAG
+if [ -z "$(docker compose ps --status running --quiet "$service")" ]; then
+  docker compose up --detach --wait "$service" >&2
+fi
+args=()
+[ -t 0 ] && [ -t 1 ] || args+=(-T)
+[ "$service" != workspace ] || args+=(--workdir "/workspace/$prefix")
+for name in TERM COLUMNS LINES NO_COLOR CI CLAUDECODE ${LAB_EXEC_ENV:-}; do
+  [ -z "${!name+set}" ] || args+=(-e "$name=${!name}")
+done
+exec docker compose exec ${args[@]+"${args[@]}"} "$service" "$@"

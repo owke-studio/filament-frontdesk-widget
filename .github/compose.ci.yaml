@@ -1,0 +1,6 @@
+services:
+  workspace:
+    # Uses the image the workflow loaded, where pull_policy: build would rebuild it without its cache.
+    pull_policy: missing
+    volumes:
+      - ${HOME:?}/.cache/lab:/cache

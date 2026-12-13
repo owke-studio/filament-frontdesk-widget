@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+command -v lab-deps >/dev/null || lab-deps() { while [ "$1" != -- ]; do shift; done; shift; "$@"; }
+
+lab-deps --copy vendor/composer --copy vendor/bin vendor composer.lock -- \
+  .lab/exec composer install --no-interaction --no-progress
