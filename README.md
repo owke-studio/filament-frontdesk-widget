@@ -50,7 +50,8 @@ The plugin sends the signed-in user's name, from Filament, and their `email` att
 On home-lab, `worktree-up` runs `.lab/setup`, which installs the Composer and npm packages in the checkout's container. Run every command through `.lab/exec`:
 
 - `.lab/exec composer check` runs Pint, PHPStan and the Pest tests, as CI does.
-- `.lab/exec npm run build` copies snapdom's build from `node_modules` to `resources/dist/snapdom.js`. CI checks the committed copy matches `package-lock.json`.
+- `.lab/exec npm run build` copies snapdom's build from `node_modules` to `resources/dist/snapdom.js`. The copy is committed because hosts install the plugin with Composer and never run its npm build. CI checks the copy matches `package-lock.json`.
+- `resources/js/raise-ticket.js` is the modal's Alpine component, which Filament loads with `x-load`. It's plain JavaScript with no imports, so it needs no build.
 
 The tests run a Testbench workbench panel in `workbench/`, with frontdesk's API faked by `Http::fake()`.
 
