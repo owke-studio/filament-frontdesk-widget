@@ -8,6 +8,8 @@ use Filament\Panel;
 use Filament\Support\Concerns\EvaluatesClosures;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\Request;
+use WeakMap;
 
 final class FrontdeskWidget implements Plugin
 {
@@ -18,6 +20,14 @@ final class FrontdeskWidget implements Plugin
     private bool | Closure $visible = true;
 
     private string $renderHook = PanelsRenderHook::USER_MENU_BEFORE;
+
+    /** @var WeakMap<Request, bool> */
+    private WeakMap $visibleTo;
+
+    public function __construct()
+    {
+        $this->visibleTo = new WeakMap;
+    }
 
     public static function make(): self
     {
@@ -38,6 +48,7 @@ final class FrontdeskWidget implements Plugin
     public function visible(bool | Closure $condition = true): self
     {
         $this->visible = $condition;
+        $this->visibleTo = new WeakMap;
 
         return $this;
     }
@@ -51,7 +62,7 @@ final class FrontdeskWidget implements Plugin
 
     public function isVisible(): bool
     {
-        return Frontdesk::fromConfig()->isConfigured()
+        return $this->visibleTo[request()] ??= Frontdesk::fromConfig()->isConfigured()
             && filament()->auth()->check()
             && (bool) $this->evaluate($this->visible);
     }

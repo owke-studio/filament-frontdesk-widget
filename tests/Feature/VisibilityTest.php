@@ -49,7 +49,21 @@ it('hides everything when the panel hides it, or frontdesk has no URL or token',
     'visible(false)' => fn () => FrontdeskWidget::get()->visible(false),
     'no URL' => fn () => config(['frontdesk-widget.url' => null]),
     'no token' => fn () => config(['frontdesk-widget.token' => '']),
+    'an http:// URL outside local' => fn () => config(['frontdesk-widget.url' => 'http://frontdesk.test']),
 ]);
+
+it('asks the visible() closure once a page', function (): void {
+    $asked = 0;
+    FrontdeskWidget::get()->visible(function () use (&$asked): bool {
+        $asked++;
+
+        return true;
+    });
+
+    get('/admin')->assertSee(WIDGET_PARTS, escape: false);
+
+    expect($asked)->toBe(1);
+});
 
 it('shows nothing to a visitor who is not signed in, without asking visible()', function (): void {
     FrontdeskWidget::get()->visible(fn (): bool => auth()->user()->email !== '');

@@ -36,9 +36,14 @@ final readonly class Frontdesk
         $token = config('frontdesk-widget.token');
 
         return new self(
-            is_string($url) && trim($url) !== '' ? rtrim(trim($url), '/') : null,
+            is_string($url) && self::isSafeAddress(trim($url)) ? rtrim(trim($url), '/') : null,
             is_string($token) && trim($token) !== '' ? trim($token) : null,
         );
+    }
+
+    private static function isSafeAddress(string $url): bool
+    {
+        return str_starts_with($url, 'https://') || (str_starts_with($url, 'http://') && app()->isLocal());
     }
 
     public function isConfigured(): bool

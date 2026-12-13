@@ -4,7 +4,20 @@ A Filament 5 plugin that puts a **Raise a ticket** button in a panel. Clicking i
 
 ## Installing it
 
-1. Require the package: `composer require owke-studio/filament-frontdesk-widget`.
+1. Require the package. It isn't on Packagist, so add the repository to the host's `composer.json` first:
+
+   ```json
+   "repositories": [
+       { "type": "vcs", "url": "https://github.com/owke-studio/filament-frontdesk-widget" }
+   ]
+   ```
+
+   While the repository is private, Composer also needs a GitHub token that can read it, in the host's `auth.json` or set with `composer config github-oauth.github.com <token>`. Then require a tagged release:
+
+   ```sh
+   composer require owke-studio/filament-frontdesk-widget:^0.1
+   ```
+
 2. Register the plugin on each panel that shows the button:
 
    ```php
@@ -49,7 +62,7 @@ A Filament 5 plugin that puts a **Raise a ticket** button in a panel. Clicking i
 
 | Variable | What it is |
 | --- | --- |
-| `FRONTDESK_URL` | frontdesk's address, such as `https://frontdesk.example.com` |
+| `FRONTDESK_URL` | frontdesk's address, such as `https://frontdesk.example.com`. It must use `https://`, except in the `local` environment, so the token never goes unencrypted. |
 | `FRONTDESK_TOKEN` | the connected app's token, which an operator copies from the client's page in frontdesk. It needs the `tickets:raise` ability. |
 | `FRONTDESK_RELEASE` | the host's release, sent with each ticket, such as a version or a commit |
 
@@ -59,7 +72,7 @@ To change the config file itself, publish it with `php artisan vendor:publish --
 
 ```php
 FrontdeskWidget::make()
-    ->visible(fn (): bool => auth()->user()->isAdmin())
+    ->visible(fn (): bool => filament()->auth()->user()->isAdmin())
     ->renderHook(PanelsRenderHook::TOPBAR_END);
 ```
 

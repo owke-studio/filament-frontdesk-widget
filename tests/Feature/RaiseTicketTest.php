@@ -6,6 +6,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use OwkeStudio\FilamentFrontdeskWidget\Frontdesk;
 use OwkeStudio\FilamentFrontdeskWidget\FrontdeskWidget;
@@ -241,7 +242,16 @@ it('links to the ticket only at an address on frontdesk', function (mixed $url):
     'another scheme' => ['http://frontdesk.test/tickets/123'],
     'not an address' => ['https://frontdesk.test/tickets/ 123'],
     'no address' => [null],
+    'an address with a line break' => ["https://frontdesk.test/tickets/123\n"],
 ]);
+
+it('links to the ticket when frontdesk names its default port', function (): void {
+    Http::fake([FORM_URL => Http::response(ticketForm()), TICKETS_URL => raised(url: 'https://frontdesk.test:443/tickets/123')]);
+
+    Livewire::test(RaiseTicket::class)->call('open', thePage(), false)->fillForm(aBug())->callMountedAction();
+
+    expect(sentNotifications()->sole()['actions'][0]['url'] ?? null)->toBe('https://frontdesk.test:443/tickets/123');
+});
 
 it('keeps the form and what was typed when frontdesk fails, and a retry sends the same idempotency key', function (
     mixed $failure,
@@ -301,59 +311,109 @@ it("keeps the form when frontdesk can't be reached", function (): void {
         ->assertNotified("The ticket wasn't sent");
 });
 
-it('sends the screenshot with the ticket, and none once Remove is clicked, keeping no upload either way', function (): void {
+it('uploads the screenshot only once the form is sent, and sends it with the ticket', function (): void {
     Http::fake([FORM_URL => Http::response(ticketForm()), TICKETS_URL => raised()]);
 
     $widget = Livewire::test(RaiseTicket::class)
-        ->set('screenshot', aScreenshot())
         ->call('open', thePage(), true)
         ->assertMountedActionModalSee(['Screenshot', 'Remove'])
+        ->assertMountedActionModalSeeHtml(['x-bind:src="screenshotUrl"', 'wire:ignore'])
         ->fillForm(aBug())
-        ->callMountedAction();
+        ->callMountedAction()
+        ->assertDispatched(RaiseTicket::UPLOAD_SCREENSHOT_EVENT)
+        ->assertActionMounted('raiseTicket');
 
-    expect(uploadsKept())->toBe(0);
+    expect(ticketsSent())->toBe([]);
 
     $widget->set('screenshot', aScreenshot())
-        ->call('open', thePage(), true)
-        ->callAction(TestAction::make('removeScreenshot')->schemaComponent('screenshotActions', schema: 'mountedActionSchema0'))
-        ->assertActionMounted('raiseTicket')
-        ->assertMountedActionModalDontSee('Remove');
+        ->callMountedAction()
+        ->assertActionNotMounted('raiseTicket');
 
-    expect(uploadsKept())->toBe(0);
-
-    $widget->fillForm(aBug())->callMountedAction();
-
-    [$withScreenshot, $withoutScreenshot] = ticketsSent();
-
-    expect($withScreenshot->hasFile('screenshot', filename: 'screenshot.png'))->toBeTrue()
-        ->and($withoutScreenshot->hasFile('screenshot'))->toBeFalse();
+    expect(ticketsSent()[0]->hasFile('screenshot', filename: 'screenshot.png'))->toBeTrue()
+        ->and(uploadsKept())->toBe(0);
 });
 
-it('forgets the form and deletes the screenshot when the person closes it', function (): void {
+it('asks for the screenshot once, however often Send is pressed while it uploads', function (): void {
     Http::fake([FORM_URL => Http::response(ticketForm())]);
 
     Livewire::test(RaiseTicket::class)
-        ->set('screenshot', aScreenshot())
         ->call('open', thePage(), true)
-        ->call('unmountAction')
-        ->assertActionNotMounted('raiseTicket')
-        ->assertSet('screenshot', null)
-        ->assertSet('idempotencyKey', null);
+        ->fillForm(aBug())
+        ->callMountedAction()
+        ->assertDispatched(RaiseTicket::UPLOAD_SCREENSHOT_EVENT)
+        ->callMountedAction()
+        ->assertNotDispatched(RaiseTicket::UPLOAD_SCREENSHOT_EVENT)
+        ->assertActionMounted('raiseTicket');
 
-    expect(uploadsKept())->toBe(0);
+    expect(ticketsSent())->toBe([]);
 });
 
-it("turns away and deletes a screenshot frontdesk wouldn't take", function (Closure $file, array $form): void {
-    Http::fake([FORM_URL => Http::response($form)]);
+it('sends the ticket without a screenshot once Remove is clicked, or when its upload fails', function (Closure $drop): void {
+    Http::fake([FORM_URL => Http::response(ticketForm()), TICKETS_URL => raised()]);
 
-    Livewire::test(RaiseTicket::class)
-        ->set('screenshot', $file())
-        ->assertSet('screenshot', null)
-        ->call('open', thePage(), true)
+    $widget = Livewire::test(RaiseTicket::class)->call('open', thePage(), true)->fillForm(aBug());
+    $drop($widget);
+    $widget->callMountedAction()->assertActionNotMounted('raiseTicket');
+
+    expect(ticketsSent()[0]->hasFile('screenshot'))->toBeFalse();
+})->with([
+    'Remove' => fn (Testable $widget) => $widget
+        ->callAction(TestAction::make('removeScreenshot')->schemaComponent('screenshotActions', schema: 'mountedActionSchema0'))
         ->assertActionMounted('raiseTicket')
-        ->assertMountedActionModalDontSee('Remove');
+        ->assertMountedActionModalDontSee('Remove'),
+    'a failed upload' => fn (Testable $widget) => $widget
+        ->callMountedAction()
+        ->assertDispatched(RaiseTicket::UPLOAD_SCREENSHOT_EVENT)
+        ->call('skipScreenshot'),
+]);
+
+it("keeps no upload it didn't ask for, or that a later one replaced", function (): void {
+    Http::fake([FORM_URL => Http::response(ticketForm())]);
+
+    $widget = Livewire::test(RaiseTicket::class)
+        ->call('open', thePage(), true)
+        ->set('screenshot', aScreenshot())
+        ->assertSet('screenshot', null);
 
     expect(uploadsKept())->toBe(0);
+
+    $widget->fillForm(aBug())->callMountedAction()->set('screenshot', aScreenshot())->set('screenshot', aScreenshot());
+
+    expect(FileUploadConfiguration::storage()->files(FileUploadConfiguration::path()))->toHaveCount(2);
+});
+
+it('deletes the screenshot when the person closes the form, or opens it again', function (string $method, array $arguments): void {
+    Http::fake([FORM_URL => Http::response(ticketForm())]);
+
+    Livewire::test(RaiseTicket::class)
+        ->call('open', thePage(), true)
+        ->fillForm(aBug())
+        ->callMountedAction()
+        ->set('screenshot', aScreenshot())
+        ->call($method, ...$arguments)
+        ->assertSet('screenshot', null);
+
+    expect(uploadsKept())->toBe(0);
+})->with([
+    'closed' => ['unmountAction', []],
+    'opened again with no screenshot' => ['open', [thePage(), false]],
+]);
+
+it("turns away and deletes a screenshot frontdesk wouldn't take, and sends the ticket without it", function (Closure $file, array $form): void {
+    Http::fake([FORM_URL => Http::response($form), TICKETS_URL => raised()]);
+
+    Livewire::test(RaiseTicket::class)
+        ->call('open', thePage(), true)
+        ->fillForm(aBug())
+        ->callMountedAction()
+        ->set('screenshot', $file())
+        ->assertSet('screenshot', null)
+        ->assertMountedActionModalDontSee('Remove')
+        ->callMountedAction()
+        ->assertActionNotMounted('raiseTicket');
+
+    expect(ticketsSent()[0]->hasFile('screenshot'))->toBeFalse()
+        ->and(uploadsKept())->toBe(0);
 })->with([
     'a text file' => [fn () => UploadedFile::fake()->createWithContent('notes.txt', 'Not a picture.'), ticketForm()],
     'an SVG' => [fn () => UploadedFile::fake()->createWithContent('screenshot.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>'), ticketForm()],
@@ -385,19 +445,6 @@ it('turns away a visitor who is not signed in', function (): void {
 
     expect(uploadsKept())->toBe(0);
     Http::assertNothingSent();
-});
-
-it("drops an earlier screenshot when the page couldn't take a new one", function (): void {
-    Http::fake([FORM_URL => Http::response(ticketForm()), TICKETS_URL => raised()]);
-
-    Livewire::test(RaiseTicket::class)
-        ->set('screenshot', aScreenshot())
-        ->call('open', thePage(), false)
-        ->assertMountedActionModalDontSee('Remove')
-        ->fillForm(aBug())
-        ->callMountedAction();
-
-    expect(ticketsSent()[0]->hasFile('screenshot'))->toBeFalse();
 });
 
 it('checks again on send that the widget is visible', function (): void {
@@ -450,4 +497,9 @@ it("sends the page's address only when frontdesk would take it", function (strin
         ->callMountedAction();
 
     expect(multipartFields(ticketsSent()[0]))->not->toHaveKey('context[url]');
-})->with(['a script' => 'javascript:alert(1)', 'not an address' => 'https://not an address', 'another scheme' => 'ftp://ark.test/awards/12']);
+})->with([
+    'a script' => 'javascript:alert(1)',
+    'not an address' => 'https://not an address',
+    'another scheme' => 'ftp://ark.test/awards/12',
+    'too long' => 'https://ark.test/' . str_repeat('a', 2048),
+]);

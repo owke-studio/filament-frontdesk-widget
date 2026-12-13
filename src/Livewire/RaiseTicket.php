@@ -52,7 +52,11 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
 
     private const int MAX_CONSOLE_ERRORS = 20;
 
+    private const int MAX_URL_LENGTH = 2048;
+
     public const string SENT_EVENT = 'frontdesk-widget-sent';
+
+    public const string UPLOAD_SCREENSHOT_EVENT = 'frontdesk-widget-upload-screenshot';
 
     /** @var TicketForm|array{} */
     #[Locked]
@@ -68,6 +72,12 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
     #[Locked]
     public string $userAgent = '';
 
+    #[Locked]
+    public bool $hasScreenshot = false;
+
+    #[Locked]
+    public bool $screenshotRequested = false;
+
     public ?TemporaryUploadedFile $screenshot = null;
 
     public function mount(): void
@@ -82,24 +92,32 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
     {
         abort_unless(FrontdeskWidget::get()->isVisible(), 403);
 
-        if (! $hasScreenshot) {
-            $this->discardScreenshot();
-        }
+        $this->forgetTicket();
 
         try {
             $this->ticketForm = Frontdesk::fromConfig()->ticketForm();
         } catch (ConnectionException | RequestException | ValidationException) {
-            $this->discardScreenshot();
             $this->notifyFailure(__("frontdesk can't be reached just now. Try again in a minute."));
 
             return;
         }
 
-        $this->discardScreenshotUnlessWithin($this->ticketForm['screenshot']);
+        $this->hasScreenshot = $hasScreenshot;
         $this->page = $this->pageContext($page);
         $this->idempotencyKey = (string) Str::uuid();
 
         $this->mountAction('raiseTicket');
+    }
+
+    public function skipScreenshot(): void
+    {
+        $this->hasScreenshot = false;
+        $this->discardScreenshot();
+    }
+
+    public function updatingScreenshot(): void
+    {
+        $this->discardScreenshot();
     }
 
     public function updatedScreenshot(): void
@@ -110,10 +128,16 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
             abort(403);
         }
 
-        try {
-            $this->discardScreenshotUnlessWithin(Frontdesk::fromConfig()->ticketForm()['screenshot']);
-        } catch (ConnectionException | RequestException | ValidationException) {
+        if (! ($this->hasScreenshot && $this->screenshotRequested)) {
             $this->discardScreenshot();
+
+            return;
+        }
+
+        $this->discardScreenshotUnlessWithin($this->ticketForm['screenshot'] ?? null);
+
+        if ($this->screenshot === null) {
+            $this->hasScreenshot = false;
         }
     }
 
@@ -197,16 +221,19 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
             Section::make(__('Screenshot'))
                 ->description(__('Of the page as you saw it. Remove it if it shows something frontdesk shouldn’t.'))
                 ->schema([
-                    Image::make(fn (): string => $this->screenshot?->temporaryUrl() ?? '', __('Screenshot of the page')),
+                    Image::make('', __('Screenshot of the page'))
+                        ->imageWidth('100%')
+                        ->imageHeight('auto')
+                        ->extraAttributes(['x-bind:src' => 'screenshotUrl', 'wire:ignore' => true]),
                     Actions::make([
                         Action::make('removeScreenshot')
                             ->label(__('Remove'))
                             ->color('danger')
                             ->link()
-                            ->action(fn () => $this->discardScreenshot()),
+                            ->action(fn () => $this->skipScreenshot()),
                     ])->key('screenshotActions'),
                 ])
-                ->visible(fn (): bool => $this->screenshot !== null),
+                ->visible(fn (): bool => $this->hasScreenshot),
         ];
     }
 
@@ -228,8 +255,14 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
      */
     private function send(array $data, Action $action): void
     {
+        if ($this->hasScreenshot && $this->screenshot === null) {
+            $this->requestScreenshot();
+            $action->halt();
+
+            return;
+        }
+
         $user = filament()->auth()->user();
-        $this->discardScreenshotUnlessWithin($this->ticketForm['screenshot'] ?? null);
 
         try {
             $raised = Frontdesk::fromConfig()->raiseTicket(
@@ -274,8 +307,20 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
         $this->dispatch(self::SENT_EVENT);
     }
 
+    private function requestScreenshot(): void
+    {
+        if ($this->screenshotRequested) {
+            return;
+        }
+
+        $this->screenshotRequested = true;
+        $this->dispatch(self::UPLOAD_SCREENSHOT_EVENT);
+    }
+
     private function forgetTicket(): void
     {
+        $this->hasScreenshot = false;
+        $this->screenshotRequested = false;
         $this->discardScreenshot();
         $this->ticketForm = [];
         $this->page = [];
@@ -351,11 +396,11 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
     private function pageContext(array $page): array
     {
         $agent = new UserAgent($this->userAgent);
-        $url = self::text($page['url'] ?? null, 2048);
+        $url = self::text($page['url'] ?? null, PHP_INT_MAX);
         $errors = is_array($page['console_errors'] ?? null) ? $page['console_errors'] : [];
 
         return [
-            'url' => $url !== null && Str::isUrl($url, ['http', 'https']) ? $url : null,
+            'url' => $url !== null && Str::length($url) <= self::MAX_URL_LENGTH && Str::isUrl($url, ['http', 'https']) ? $url : null,
             'page_title' => self::text($page['title'] ?? null, 255),
             'browser' => $agent->browser(),
             'os' => $agent->os(),

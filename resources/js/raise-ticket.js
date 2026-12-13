@@ -2,14 +2,19 @@ export default function frontdeskWidgetRaiseTicket() {
     return {
         busy: false,
 
+        screenshot: null,
+
+        screenshotUrl: null,
+
         async raise() {
             if (this.busy) return
 
             this.setBusy(true)
 
             try {
-                const screenshot = await this.capture()
-                const hasScreenshot = screenshot !== null && (await this.upload(screenshot))
+                this.forgetScreenshot()
+                this.screenshot = await this.capture()
+                this.screenshotUrl = this.screenshot && URL.createObjectURL(this.screenshot)
 
                 await this.$wire.open(
                     {
@@ -18,7 +23,7 @@ export default function frontdeskWidgetRaiseTicket() {
                         viewport: `${window.innerWidth}×${window.innerHeight}`,
                         console_errors: window.frontdeskWidgetConsoleErrors?.() ?? [],
                     },
-                    hasScreenshot,
+                    this.screenshot !== null,
                 )
             } finally {
                 this.setBusy(false)
@@ -38,20 +43,38 @@ export default function frontdeskWidgetRaiseTicket() {
             }
         },
 
+        async uploadScreenshot() {
+            const uploaded = this.screenshot !== null && (await this.upload(this.screenshot))
+
+            if (! uploaded) await this.$wire.skipScreenshot()
+
+            await this.$wire.callMountedAction()
+        },
+
         upload(screenshot) {
-            return Promise.race([
-                new Promise((resolve) => {
-                    this.$wire.upload(
-                        'screenshot',
-                        screenshot,
-                        () => resolve(true),
-                        () => resolve(false),
-                        () => {},
-                        () => resolve(false),
-                    )
-                }),
-                new Promise((resolve) => setTimeout(() => resolve(false), 30000)),
-            ])
+            return new Promise((resolve) => {
+                const timeout = setTimeout(() => this.$wire.$cancelUpload('screenshot'), 30000)
+                const settle = (uploaded) => {
+                    clearTimeout(timeout)
+                    resolve(uploaded)
+                }
+
+                this.$wire.$upload(
+                    'screenshot',
+                    screenshot,
+                    () => settle(true),
+                    () => settle(false),
+                    () => {},
+                    () => settle(false),
+                )
+            })
+        },
+
+        forgetScreenshot() {
+            if (this.screenshotUrl) URL.revokeObjectURL(this.screenshotUrl)
+
+            this.screenshot = null
+            this.screenshotUrl = null
         },
 
         setBusy(busy) {

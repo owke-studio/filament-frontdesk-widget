@@ -7,6 +7,8 @@ use UnexpectedValueException;
 
 final readonly class RaisedTicket
 {
+    private const array DEFAULT_PORTS = ['http' => 80, 'https' => 443];
+
     public function __construct(
         public string $reference,
         public ?string $url,
@@ -31,15 +33,15 @@ final readonly class RaisedTicket
      */
     private static function sameOrigin(mixed $url, string $frontdeskUrl): bool
     {
-        if (! is_string($url) || ! Str::isUrl($url, ['http', 'https'])) {
+        if (! is_string($url) || preg_match('/\s/', $url) === 1 || ! Str::isUrl($url, ['http', 'https'])) {
             return false;
         }
 
-        $origin = fn (string $url): array => [
-            strtolower((string) parse_url($url, PHP_URL_SCHEME)),
-            strtolower((string) parse_url($url, PHP_URL_HOST)),
-            parse_url($url, PHP_URL_PORT),
-        ];
+        $origin = function (string $url): array {
+            $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+
+            return [$scheme, strtolower((string) parse_url($url, PHP_URL_HOST)), parse_url($url, PHP_URL_PORT) ?? self::DEFAULT_PORTS[$scheme] ?? null];
+        };
 
         return $origin($url) === $origin($frontdeskUrl);
     }
