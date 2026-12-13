@@ -9,14 +9,12 @@ use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
-use Filament\Schemas\Components\Actions;
-use Filament\Schemas\Components\Component as SchemaComponent;
 use Filament\Schemas\Components\Group;
-use Filament\Schemas\Components\Image;
-use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
+use Filament\Schemas\Schema;
+use Filament\Support\Enums\Width;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -156,11 +154,12 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
             ->modalHeading(__('Raise a ticket'))
             ->modalSubmitActionLabel(__('Send'))
             ->slideOver()
+            ->modalWidth(Width::FiveExtraLarge)
             ->visible(fn (): bool => $this->ticketForm !== []
                 && $this->idempotencyKey !== null
                 && FrontdeskWidget::get()->isVisible())
             ->fillForm(fn (): array => $this->initialState())
-            ->schema(fn (): array => $this->formComponents())
+            ->schema(fn (Schema $schema): Schema => $schema->inlineLabel()->components($this->formComponents()))
             ->action(fn (array $data, Action $action) => $this->send($data, $action));
     }
 
@@ -186,7 +185,7 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
     }
 
     /**
-     * @return list<SchemaComponent|TextInput|Radio>
+     * @return list<Group|TextInput|Radio>
      */
     private function formComponents(): array
     {
@@ -199,8 +198,10 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
         return [
             Radio::make('kind')
                 ->hiddenLabel()
+                ->inlineLabel(false)
                 ->options(array_column($form['kinds'], 'action', 'value'))
                 ->descriptions(array_column($form['kinds'], 'description', 'value'))
+                ->columns(4)
                 ->required()
                 ->live(),
             TextInput::make($form['title']['name'])
@@ -217,23 +218,8 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
                 ->label(__('Priority'))
                 ->options(array_column($form['priorities'], 'label', 'value'))
                 ->descriptions(array_column($form['priorities'], 'description', 'value'))
+                ->columns(4)
                 ->required(),
-            Section::make(__('Screenshot'))
-                ->description(__('Of the page as you saw it. Remove it if it shows something frontdesk shouldn’t.'))
-                ->schema([
-                    Image::make('', __('Screenshot of the page'))
-                        ->imageWidth('100%')
-                        ->imageHeight('auto')
-                        ->extraAttributes(['x-bind:src' => 'screenshotUrl', 'wire:ignore' => true]),
-                    Actions::make([
-                        Action::make('removeScreenshot')
-                            ->label(__('Remove'))
-                            ->color('danger')
-                            ->link()
-                            ->action(fn () => $this->skipScreenshot()),
-                    ])->key('screenshotActions'),
-                ])
-                ->visible(fn (): bool => $this->hasScreenshot),
         ];
     }
 

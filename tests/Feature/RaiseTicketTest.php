@@ -1,12 +1,10 @@
 <?php
 
-use Filament\Actions\Testing\TestAction;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
-use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use OwkeStudio\FilamentFrontdeskWidget\Frontdesk;
 use OwkeStudio\FilamentFrontdeskWidget\FrontdeskWidget;
@@ -316,8 +314,6 @@ it('uploads the screenshot only once the form is sent, and sends it with the tic
 
     $widget = Livewire::test(RaiseTicket::class)
         ->call('open', thePage(), true)
-        ->assertMountedActionModalSee(['Screenshot', 'Remove'])
-        ->assertMountedActionModalSeeHtml(['x-bind:src="screenshotUrl"', 'wire:ignore'])
         ->fillForm(aBug())
         ->callMountedAction()
         ->assertDispatched(RaiseTicket::UPLOAD_SCREENSHOT_EVENT)
@@ -348,24 +344,20 @@ it('asks for the screenshot once, however often Send is pressed while it uploads
     expect(ticketsSent())->toBe([]);
 });
 
-it('sends the ticket without a screenshot once Remove is clicked, or when its upload fails', function (Closure $drop): void {
+it('sends the ticket without a screenshot when its upload fails', function (): void {
     Http::fake([FORM_URL => Http::response(ticketForm()), TICKETS_URL => raised()]);
 
-    $widget = Livewire::test(RaiseTicket::class)->call('open', thePage(), true)->fillForm(aBug());
-    $drop($widget);
-    $widget->callMountedAction()->assertActionNotMounted('raiseTicket');
-
-    expect(ticketsSent()[0]->hasFile('screenshot'))->toBeFalse();
-})->with([
-    'Remove' => fn (Testable $widget) => $widget
-        ->callAction(TestAction::make('removeScreenshot')->schemaComponent('screenshotActions', schema: 'mountedActionSchema0'))
-        ->assertActionMounted('raiseTicket')
-        ->assertMountedActionModalDontSee('Remove'),
-    'a failed upload' => fn (Testable $widget) => $widget
+    Livewire::test(RaiseTicket::class)
+        ->call('open', thePage(), true)
+        ->fillForm(aBug())
         ->callMountedAction()
         ->assertDispatched(RaiseTicket::UPLOAD_SCREENSHOT_EVENT)
-        ->call('skipScreenshot'),
-]);
+        ->call('skipScreenshot')
+        ->callMountedAction()
+        ->assertActionNotMounted('raiseTicket');
+
+    expect(ticketsSent()[0]->hasFile('screenshot'))->toBeFalse();
+});
 
 it("keeps no upload it didn't ask for, or that a later one replaced", function (): void {
     Http::fake([FORM_URL => Http::response(ticketForm())]);
@@ -408,7 +400,6 @@ it("turns away and deletes a screenshot frontdesk wouldn't take, and sends the t
         ->callMountedAction()
         ->set('screenshot', $file())
         ->assertSet('screenshot', null)
-        ->assertMountedActionModalDontSee('Remove')
         ->callMountedAction()
         ->assertActionNotMounted('raiseTicket');
 
