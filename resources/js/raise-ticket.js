@@ -4,17 +4,13 @@ export default function frontdeskWidgetRaiseTicket() {
 
         screenshot: null,
 
-        screenshotUrl: null,
-
         async raise() {
             if (this.busy) return
 
             this.setBusy(true)
 
             try {
-                this.forgetScreenshot()
                 this.screenshot = await this.capture()
-                this.screenshotUrl = this.screenshot && URL.createObjectURL(this.screenshot)
 
                 await this.$wire.open(
                     {
@@ -71,10 +67,7 @@ export default function frontdeskWidgetRaiseTicket() {
         },
 
         forgetScreenshot() {
-            if (this.screenshotUrl) URL.revokeObjectURL(this.screenshotUrl)
-
             this.screenshot = null
-            this.screenshotUrl = null
         },
 
         setBusy(busy) {
