@@ -3,7 +3,6 @@
 namespace OwkeStudio\FilamentFrontdeskWidget;
 
 use Filament\Support\Assets\AlpineComponent;
-use Filament\Support\Assets\Js;
 use Filament\Support\Facades\FilamentAsset;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
@@ -30,10 +29,7 @@ final class FrontdeskWidgetServiceProvider extends ServiceProvider
         Livewire::component('frontdesk-widget', RaiseTicket::class);
 
         FilamentAsset::register(
-            [
-                AlpineComponent::make('raise-ticket', __DIR__ . '/../resources/js/raise-ticket.js'),
-                Js::make('snapdom', __DIR__ . '/../resources/dist/snapdom.js')->loadedOnRequest(),
-            ],
+            [AlpineComponent::make('raise-ticket', __DIR__ . '/../resources/js/raise-ticket.js')],
             self::ASSET_PACKAGE,
         );
     }

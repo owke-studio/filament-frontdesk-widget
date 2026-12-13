@@ -47,11 +47,11 @@ jobs:
           cache-from: type=gha,scope=lab-image
           cache-to: type=gha,scope=lab-image,mode=max
 
-      - name: Restore Composer's and npm's caches
+      - name: Restore Composer's cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/lab
-          key: lab-cache-${{ hashFiles('composer.lock', 'package-lock.json') }}
+          key: lab-cache-${{ hashFiles('composer.lock') }}
           restore-keys: lab-cache-
 
       # GitHub's rate limits allow more downloads with this run's token.
@@ -60,14 +60,6 @@ jobs:
         env:
           COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ github.token }}"}}'
           LAB_EXEC_ENV: COMPOSER_AUTH
-
-      - name: Install npm's packages
-        run: .lab/exec npm ci --no-audit --no-fund
-
-      - name: Check resources/dist is snapdom's build from package-lock.json
-        run: |
-          .lab/exec npm run build
-          git diff --exit-code -- resources/dist
 
       - name: Pint, PHPStan and Pest
         run: .lab/exec composer check

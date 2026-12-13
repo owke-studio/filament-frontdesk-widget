@@ -1,9 +1,0 @@
-{
-    "private": true,
-    "scripts": {
-        "build": "cp node_modules/@zumer/snapdom/dist/snapdom.mjs resources/dist/snapdom.js"
-    },
-    "devDependencies": {
-        "@zumer/snapdom": "^3.10.0"
-    }
-}

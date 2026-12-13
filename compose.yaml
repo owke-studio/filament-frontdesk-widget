@@ -12,7 +12,6 @@ services:
     working_dir: /workspace
     environment:
       COMPOSER_CACHE_DIR: /cache/composer
-      npm_config_cache: /cache/npm
     healthcheck:
       test: ["CMD", "php", "--version"]
 

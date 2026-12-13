@@ -1,4 +1,4 @@
-export default function frontdeskWidgetRaiseTicket({ snapdomSrc }) {
+export default function frontdeskWidgetRaiseTicket() {
     return {
         busy: false,
 
@@ -27,7 +27,7 @@ export default function frontdeskWidgetRaiseTicket({ snapdomSrc }) {
 
         async capture() {
             try {
-                const { snapdom } = await import(snapdomSrc)
+                const { snapdom } = await window.frontdeskWidgetSnapdom()
                 const blob = await snapdom.toBlob(document.documentElement, { clip: 'viewport', format: 'png' })
 
                 return new File([blob], 'screenshot.png', { type: 'image/png' })

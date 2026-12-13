@@ -19,8 +19,31 @@ A Filament 5 plugin that puts a **Raise a ticket** button in a panel. Clicking i
    @source '../../../../vendor/owke-studio/filament-frontdesk-widget/resources/views/**/*';
    ```
 
-4. Publish snapdom's script to `public/js/owke-studio/filament-frontdesk-widget/` with `php artisan filament:assets`. A Filament app whose `post-autoload-dump` runs `filament:upgrade` publishes it on every Composer install.
-5. Set the environment variables below. The button stays hidden until `FRONTDESK_URL` and `FRONTDESK_TOKEN` are both set.
+4. Bundle snapdom, which takes the screenshot, in the host's Vite build. Without it, the widget sends tickets with no screenshot.
+
+   ```sh
+   npm install @zumer/snapdom@^3.10
+   ```
+
+   Create `resources/js/filament/frontdesk-widget.js`, add it to `input` in `vite.config.js`, and rebuild:
+
+   ```js
+   import '../../../vendor/owke-studio/filament-frontdesk-widget/resources/js/snapdom.js'
+   ```
+
+   Load it on each panel that shows the button:
+
+   ```php
+   use Filament\View\PanelsRenderHook;
+   use Illuminate\Support\Facades\Blade;
+
+   $panel->renderHook(PanelsRenderHook::HEAD_END, fn (): string => Blade::render("@vite('resources/js/filament/frontdesk-widget.js')"));
+   ```
+
+   Vite puts snapdom in a chunk of its own, which the browser fetches only when someone clicks the button.
+
+5. Publish the widget's script to `public/js/owke-studio/filament-frontdesk-widget/` with `php artisan filament:assets`. A Filament app whose `post-autoload-dump` runs `filament:upgrade` publishes it on every Composer install.
+6. Set the environment variables below. The button stays hidden until `FRONTDESK_URL` and `FRONTDESK_TOKEN` are both set.
 
 ## Config
 
@@ -47,11 +70,11 @@ The plugin sends the signed-in user's name, from Filament, and their `email` att
 
 ## Working on it
 
-On home-lab, `worktree-up` runs `.lab/setup`, which installs the Composer and npm packages in the checkout's container. Run every command through `.lab/exec`:
+On home-lab, `worktree-up` runs `.lab/setup`, which installs the Composer packages in the checkout's container. Run every command through `.lab/exec`:
 
 - `.lab/exec composer check` runs Pint, PHPStan and the Pest tests, as CI does.
-- `.lab/exec npm run build` copies snapdom's build from `node_modules` to `resources/dist/snapdom.js`. The copy is committed because hosts install the plugin with Composer and never run its npm build. CI checks the copy matches `package-lock.json`.
-- `resources/js/raise-ticket.js` is the modal's Alpine component, which Filament loads with `x-load`. It's plain JavaScript with no imports, so it needs no build.
+- `resources/js/raise-ticket.js` is the modal's Alpine component, which Filament loads with `x-load`. It's plain JavaScript with no imports, so the plugin has no build step.
+- `resources/js/snapdom.js` is the file a host's Vite build imports, so snapdom's version is the host's to choose.
 
 The tests run a Testbench workbench panel in `workbench/`, with frontdesk's API faked by `Http::fake()`.
 

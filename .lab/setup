@@ -5,4 +5,3 @@ command -v lab-deps >/dev/null || lab-deps() { while [ "$1" != -- ]; do shift; d
 
 lab-deps --copy vendor/composer --copy vendor/bin vendor composer.lock -- \
   .lab/exec composer install --no-interaction --no-progress
-lab-deps node_modules package-lock.json -- .lab/exec npm ci --no-audit --no-fund
