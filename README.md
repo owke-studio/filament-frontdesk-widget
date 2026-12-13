@@ -4,15 +4,7 @@ A Filament 5 plugin that puts a **Raise a ticket** button in a panel. Clicking i
 
 ## Installing it
 
-1. Require the package. It isn't on Packagist, so add the repository to the host's `composer.json` first:
-
-   ```json
-   "repositories": [
-       { "type": "vcs", "url": "https://github.com/owke-studio/filament-frontdesk-widget" }
-   ]
-   ```
-
-   While the repository is private, Composer also needs a GitHub token that can read it, in the host's `auth.json` or set with `composer config github-oauth.github.com <token>`. Then require a tagged release:
+1. Require the package from Packagist:
 
    ```sh
    composer require owke-studio/filament-frontdesk-widget:^0.1
