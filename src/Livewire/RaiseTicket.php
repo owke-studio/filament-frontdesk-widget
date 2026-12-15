@@ -294,6 +294,7 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
                 ->required()
                 ->live(),
             TextInput::make($field['name'])
+                ->label($field['label'])
                 ->hiddenLabel()
                 ->placeholder(self::line('form.where.url_placeholder'))
                 ->url()
