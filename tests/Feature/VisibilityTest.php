@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Foundation\ViteException;
+use Illuminate\Support\Facades\Exceptions;
 use OwkeStudio\FilamentFrontdeskWidget\FrontdeskWidget;
 use Workbench\App\Models\User;
 
@@ -9,6 +11,7 @@ use function Pest\Laravel\get;
 const WIDGET_PARTS = ['frontdesk-widget-raise', 'frontdeskWidgetConsoleErrors', 'wire:name="frontdesk-widget"'];
 
 beforeEach(function (): void {
+    $this->withoutVite();
     actingAs(User::factory()->create());
 });
 
@@ -17,7 +20,21 @@ it('puts the button beside the user menu, the console error keeper in the head a
         ->assertOk()
         ->assertSeeInOrder(['<head', 'frontdeskWidgetConsoleErrors', '</head>'], escape: false)
         ->assertSeeInOrder(['fi-topbar-end', 'aria-label="Raise a ticket"', 'fi-user-menu'], escape: false)
-        ->assertSeeInOrder(['wire:name="frontdesk-widget"', '/js/owke-studio/filament-frontdesk-widget/components/raise-ticket.js', '</body>'], escape: false);
+        ->assertSeeInOrder([
+            'wire:name="frontdesk-widget"',
+            '/js/owke-studio/filament-frontdesk-widget/components/raise-ticket.js',
+            'raise-ticket.css?v=',
+            '</body>',
+        ], escape: false);
+});
+
+it('shows the button and reports the missing entry when the host has not built snapdom', function (): void {
+    Exceptions::fake();
+    $this->withVite();
+
+    get('/admin')->assertOk()->assertSee('aria-label="Raise a ticket"', escape: false);
+
+    Exceptions::assertReported(ViteException::class);
 });
 
 it('puts the button in the render hook the panel names', function (): void {

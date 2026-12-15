@@ -18,37 +18,22 @@ A Filament 5 plugin that puts a **Raise a ticket** button in a panel. Clicking i
    $panel->plugin(FrontdeskWidget::make());
    ```
 
-3. If the panel has a custom theme, add the package's views to its CSS file, such as `resources/css/filament/admin/theme.css`, and rebuild it:
-
-   ```css
-   @source '../../../../vendor/owke-studio/filament-frontdesk-widget/resources/views/**/*';
-   ```
-
-4. Bundle snapdom, which takes the screenshot, in the host's Vite build. Without it, the widget sends tickets with no screenshot.
+3. Bundle snapdom, which takes the screenshot, in the host's Vite build.
 
    ```sh
    npm install @zumer/snapdom@^3.10
    ```
 
-   Create `resources/js/filament/frontdesk-widget.js`, add it to `input` in `vite.config.js`, and rebuild:
+   Add the plugin's entry to `input` in `vite.config.js`, and rebuild:
 
    ```js
-   import '../../../vendor/owke-studio/filament-frontdesk-widget/resources/js/snapdom.js'
+   'vendor/owke-studio/filament-frontdesk-widget/resources/js/snapdom.js',
    ```
 
-   Load it on each panel that shows the button:
+   The plugin loads it only on pages that show the button. Until it's built, the plugin reports the missing entry to the error tracker and sends tickets with no screenshot. Vite puts snapdom in a chunk of its own, which the browser fetches only when someone clicks the button.
 
-   ```php
-   use Filament\View\PanelsRenderHook;
-   use Illuminate\Support\Facades\Blade;
-
-   $panel->renderHook(PanelsRenderHook::HEAD_END, fn (): string => Blade::render("@vite('resources/js/filament/frontdesk-widget.js')"));
-   ```
-
-   Vite puts snapdom in a chunk of its own, which the browser fetches only when someone clicks the button.
-
-5. Publish the widget's script to `public/js/owke-studio/filament-frontdesk-widget/` with `php artisan filament:assets`. A Filament app whose `post-autoload-dump` runs `filament:upgrade` publishes it on every Composer install.
-6. Set the environment variables below. The button stays hidden until `FRONTDESK_URL` and `FRONTDESK_TOKEN` are both set.
+4. Publish the widget's script and stylesheet to `public/js/owke-studio/filament-frontdesk-widget/` and `public/css/owke-studio/filament-frontdesk-widget/` with `php artisan filament:assets`. A Filament app whose `post-autoload-dump` runs `filament:upgrade` publishes them on every Composer install.
+5. Set the environment variables below. The button stays hidden until `FRONTDESK_URL` and `FRONTDESK_TOKEN` are both set.
 
 ## Config
 
@@ -68,8 +53,12 @@ FrontdeskWidget::make()
     ->renderHook(PanelsRenderHook::TOPBAR_END);
 ```
 
-- `visible()` takes a boolean or a closure. The plugin evaluates it, only for a signed-in user, when the page renders and again when the ticket is sent. It shows the button to everyone who can use the panel by default, and never on the login page.
+- `visible()` takes a boolean or a closure. The plugin evaluates it, only for a signed-in user, when the page renders and again on every request the form makes, which it refuses with a 403 once the answer is no. It shows the button to everyone who can use the panel by default, and never on the login page.
 - `renderHook()` names the [render hook](https://filamentphp.com/docs/5.x/advanced/render-hooks) the button goes in. It defaults to `PanelsRenderHook::USER_MENU_BEFORE`, in the top bar beside the user menu.
+
+The widget's stylesheet is plain CSS built on Filament's colour variables, so it follows the panel's colours and dark mode and needs no custom theme. frontdesk words the form's kinds, fields and priorities. The rest of the wording is in `resources/lang`: publish it with `php artisan vendor:publish --tag=frontdesk-widget-translations` to change or translate it. To change the button's icon, register the [icon alias](https://filamentphp.com/docs/5.x/styling/icons#replacing-the-default-icons) `frontdesk-widget::raise-ticket`.
+
+When frontdesk can't be reached or turns the token away, the person sees a notification and the host's error tracker gets the exception. A ticket frontdesk refuses as invalid isn't reported.
 
 The plugin sends the signed-in user's name, from Filament, and their `email` attribute as the reporter. frontdesk makes a person in the client with that confirmed email the reporter, and otherwise records a reporter without an account. The confirmation links to the ticket only when the reporter has an account. Once a ticket is sent, or the person logs out, the widget forgets the console errors it kept.
 
@@ -78,8 +67,8 @@ The plugin sends the signed-in user's name, from Filament, and their `email` att
 On home-lab, `worktree-up` runs `.lab/setup`, which installs the Composer packages in the checkout's container. Run every command through `.lab/exec`:
 
 - `.lab/exec composer check` runs Pint, PHPStan and the Pest tests, as CI does.
-- `resources/js/raise-ticket.js` is the modal's Alpine component, which Filament loads with `x-load`. It's plain JavaScript with no imports, so the plugin has no build step.
-- `resources/js/snapdom.js` is the file a host's Vite build imports, so snapdom's version is the host's to choose.
+- `resources/js/raise-ticket.js` is the modal's Alpine component and `resources/css/raise-ticket.css` its stylesheet, which Filament loads with `x-load` only on pages that show the button. Both are plain files with no imports, so the plugin has no build step.
+- `resources/js/snapdom.js` is the entry a host's Vite build takes as an input, so snapdom's version is the host's to choose.
 
 The tests run a Testbench workbench panel in `workbench/`, with frontdesk's API faked by `Http::fake()`.
 

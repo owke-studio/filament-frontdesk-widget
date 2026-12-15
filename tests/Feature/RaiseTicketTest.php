@@ -1,7 +1,10 @@
 <?php
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
@@ -57,6 +60,7 @@ function raised(bool $reporterHasAccount = true, mixed $url = 'https://frontdesk
 function aBug(): array
 {
     return [
+        'kind' => 'bug',
         'title' => 'Certificates print blank',
         'details' => [
             'what_happened' => 'The PDF has no names on it.',
@@ -85,24 +89,33 @@ function ticketsSent(): array
         ->all();
 }
 
-it("builds the form from frontdesk's ticket form, with a Bug's Where filled in from the page", function (): void {
+it("lists frontdesk's kinds first, then shows the chosen kind's fields with a Bug's Where filled in from the page", function (): void {
     Http::fake([FORM_URL => Http::response(ticketForm())]);
 
     Livewire::test(RaiseTicket::class)
         ->call('open', thePage(), false)
         ->assertActionMounted('raiseTicket')
         ->assertSchemaStateSet([
-            'kind' => 'bug',
+            'kind' => null,
             'priority' => 'normal',
             'details.where' => 'Award 12 · ark (https://ark.test/awards/12)',
         ])
         ->assertMountedActionModalSee([
-            'Report a bug', 'Ask a question', 'Ask for a change', 'Ask for a feature',
+            'Raise a ticket', 'Ask a question', 'Report a bug', 'Ask for a change', 'Ask for a feature',
+            "A system doesn't behave as it should.",
+        ])
+        ->assertFormFieldHidden('title')
+        ->assertFormFieldHidden('priority')
+        ->fillForm(['kind' => 'bug'])
+        ->assertMountedActionModalSee([
+            'All kinds', 'Title', 'Sum it up in a few words',
             'What happened', 'Steps to reproduce', 'Where it happened', 'The page, screen or address',
-            'Title', 'Low', 'Urgent', "A live system is broken or work has stopped, and it can't wait.",
+            'How urgent is it?', 'Low', 'Urgent', "A live system is broken or work has stopped, and it can't wait.",
+            'Needed by',
         ])
         ->assertFormFieldVisible('details.where')
         ->assertFormFieldHidden('details.need')
+        ->assertFormFieldHidden('needed_by_reason')
         ->fillForm(['kind' => 'feature'])
         ->assertFormFieldVisible('details.need')
         ->assertFormFieldVisible('details.why')
@@ -112,6 +125,16 @@ it("builds the form from frontdesk's ticket form, with a Bug's Where filled in f
     Http::assertSent(fn (Request $request): bool => $request->url() === FORM_URL
         && $request->method() === 'GET'
         && $request->hasHeader('Authorization', 'Bearer 1|connected-app-token'));
+});
+
+it("shows frontdesk's own prompt for the title when it sends one", function (): void {
+    Http::fake([FORM_URL => Http::response(array_replace_recursive(ticketForm(), ['title' => ['prompt' => 'Say it in a line']]))]);
+
+    Livewire::test(RaiseTicket::class)
+        ->call('open', thePage(), false)
+        ->fillForm(['kind' => 'bug'])
+        ->assertMountedActionModalSee('Say it in a line')
+        ->assertMountedActionModalDontSee('Sum it up in a few words');
 });
 
 it('asks frontdesk for the form once in a few minutes', function (): void {
@@ -125,13 +148,16 @@ it('asks frontdesk for the form once in a few minutes', function (): void {
     Http::assertSentCount(2);
 });
 
-it("tells the person when frontdesk's form can't be fetched, and opens nothing", function (mixed $response): void {
+it("tells the person and the host when frontdesk's form can't be fetched, and opens nothing", function (mixed $response): void {
+    Exceptions::fake();
     Http::fake([FORM_URL => $response]);
 
     Livewire::test(RaiseTicket::class)
         ->call('open', thePage(), false)
         ->assertActionNotMounted('raiseTicket')
-        ->assertNotified("The ticket wasn't sent");
+        ->assertNotified("The ticket form didn't open");
+
+    Exceptions::assertReportedCount(1);
 })->with([
     'an error' => fn () => Http::response(['message' => 'Server Error'], 500),
     'no connection' => fn () => Http::failedConnection(),
@@ -195,9 +221,42 @@ it('checks the form against the limits frontdesk gave before sending', function 
 
     Livewire::test(RaiseTicket::class)
         ->call('open', thePage(), false)
-        ->fillForm(['title' => str_repeat('a', 256), 'details' => ['what_happened' => '']])
+        ->fillForm(['kind' => 'bug', 'title' => str_repeat('a', 256), 'details' => ['what_happened' => '']])
         ->callMountedAction()
         ->assertHasFormErrors(['title' => 'max', 'details.what_happened' => 'required'])
+        ->assertActionMounted('raiseTicket');
+
+    expect(ticketsSent())->toBe([]);
+});
+
+it('asks why once a Needed by date is set, and sends both', function (): void {
+    Http::fake([FORM_URL => Http::response(ticketForm()), TICKETS_URL => raised()]);
+    $neededBy = today()->addWeek()->toDateString();
+
+    Livewire::test(RaiseTicket::class)
+        ->call('open', thePage(), false)
+        ->fillForm([...aBug(), 'needed_by' => $neededBy])
+        ->assertFormFieldVisible('needed_by_reason')
+        ->callMountedAction()
+        ->assertHasFormErrors(['needed_by_reason' => 'required'])
+        ->fillForm(['needed_by_reason' => 'The awards evening is that night.'])
+        ->callMountedAction()
+        ->assertActionNotMounted('raiseTicket');
+
+    expect(multipartFields(ticketsSent()[0]))->toMatchArray([
+        'needed_by' => $neededBy,
+        'needed_by_reason' => 'The awards evening is that night.',
+    ]);
+});
+
+it("turns away a Needed by date that's already gone", function (): void {
+    Http::fake([FORM_URL => Http::response(ticketForm())]);
+
+    Livewire::test(RaiseTicket::class)
+        ->call('open', thePage(), false)
+        ->fillForm([...aBug(), 'needed_by' => today()->subDay()->toDateString(), 'needed_by_reason' => 'It was due.'])
+        ->callMountedAction()
+        ->assertHasFormErrors(['needed_by'])
         ->assertActionMounted('raiseTicket');
 
     expect(ticketsSent())->toBe([]);
@@ -295,6 +354,21 @@ it('keeps the form and what was typed when frontdesk fails, and a retry sends th
         fn () => Http::response(['message' => 'This connected app has been switched off.', 'errors' => []], 422),
         'This connected app has been switched off.',
     ],
+]);
+
+it("reports frontdesk's failures to the host, but not a ticket frontdesk refuses", function (mixed $failure, ?string $reported): void {
+    Exceptions::fake();
+    Http::fake([FORM_URL => Http::response(ticketForm()), TICKETS_URL => $failure]);
+
+    Livewire::test(RaiseTicket::class)->call('open', thePage(), false)->fillForm(aBug())->callMountedAction();
+
+    $reported === null ? Exceptions::assertNothingReported() : Exceptions::assertReported($reported);
+})->with([
+    'frontdesk is down' => [fn () => Http::response(status: 503), RequestException::class],
+    'the token is refused' => [fn () => Http::response(['message' => 'Unauthenticated.'], 401), RequestException::class],
+    'no connection' => [fn () => Http::failedConnection(), ConnectionException::class],
+    'a reply without a reference' => [fn () => Http::response([], 201), UnexpectedValueException::class],
+    'frontdesk refuses it' => [fn () => Http::response(['message' => 'Invalid.', 'errors' => ['title' => ['Too long.']]], 422), null],
 ]);
 
 it("keeps the form when frontdesk can't be reached", function (): void {
@@ -432,29 +506,26 @@ it('turns away a visitor who is not signed in', function (): void {
     auth()->logout();
 
     Livewire::test(RaiseTicket::class)->call('open', thePage(), false)->assertForbidden();
-    Livewire::test(RaiseTicket::class)->set('screenshot', aScreenshot())->assertForbidden();
 
-    expect(uploadsKept())->toBe(0);
     Http::assertNothingSent();
 });
 
-it('checks again on send that the widget is visible', function (): void {
+it('refuses every call once the widget is hidden from the person, uploads too', function (string $method, array $arguments): void {
     Http::fake([FORM_URL => Http::response(ticketForm()), TICKETS_URL => raised()]);
 
-    $widget = Livewire::test(RaiseTicket::class)->call('open', thePage(), false)->fillForm(aBug());
+    $widget = Livewire::test(RaiseTicket::class)->call('open', thePage(), true)->fillForm(aBug());
     FrontdeskWidget::get()->visible(false);
-    $widget->callMountedAction();
+    $widget->call($method, ...$arguments)->assertForbidden();
 
-    expect(ticketsSent())->toBe([]);
-});
-
-it("won't open where the widget is hidden", function (): void {
-    FrontdeskWidget::get()->visible(false);
-
-    Livewire::test(RaiseTicket::class)->call('open', thePage(), false)->assertForbidden();
-
-    Http::assertNothingSent();
-});
+    expect(ticketsSent())->toBe([])
+        ->and(uploadsKept())->toBe(0);
+})->with([
+    'opening the form' => ['open', [thePage(), false]],
+    'sending the ticket' => ['callMountedAction', []],
+    'asking to upload a screenshot' => ['_startUpload', ['screenshot', [['name' => 'screenshot.png', 'size' => 68, 'type' => 'image/png']], false]],
+    'skipping the screenshot' => ['skipScreenshot', []],
+    'closing the form' => ['unmountAction', []],
+]);
 
 it("keeps only what frontdesk takes from the page's context", function (): void {
     Http::fake([FORM_URL => Http::response(ticketForm()), TICKETS_URL => raised()]);

@@ -1,0 +1,157 @@
+.frontdesk-widget-kinds {
+    overflow: hidden;
+    border-radius: 0.75rem;
+    background-color: white;
+    box-shadow:
+        0 0 0 1px color-mix(in oklab, var(--gray-950) 5%, transparent),
+        0 1px 2px 0 rgb(0 0 0 / 0.05);
+
+    &:where(.dark, .dark *) {
+        background-color: rgb(255 255 255 / 0.05);
+        box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
+    }
+
+    & > li + li {
+        border-top: 1px solid color-mix(in oklab, var(--gray-950) 5%, transparent);
+
+        &:where(.dark, .dark *) {
+            border-top-color: rgb(255 255 255 / 0.1);
+        }
+    }
+}
+
+.frontdesk-widget-kind {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    column-gap: 0.875rem;
+    padding: 0.875rem 1rem;
+    text-align: start;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    outline: none;
+
+    &:hover,
+    &:focus-visible {
+        background-color: var(--gray-50);
+
+        &:where(.dark, .dark *) {
+            background-color: rgb(255 255 255 / 0.05);
+        }
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--primary-600);
+        outline-offset: -2px;
+
+        &:where(.dark, .dark *) {
+            outline-color: var(--primary-500);
+        }
+    }
+
+    &:hover .frontdesk-widget-kind-action {
+        text-decoration-line: underline;
+    }
+
+    & > .fi-icon:last-child {
+        color: var(--gray-400);
+    }
+}
+
+.frontdesk-widget-kinds > li:first-child > .frontdesk-widget-kind {
+    border-start-start-radius: 0.75rem;
+    border-start-end-radius: 0.75rem;
+}
+
+.frontdesk-widget-kinds > li:last-child > .frontdesk-widget-kind {
+    border-end-start-radius: 0.75rem;
+    border-end-end-radius: 0.75rem;
+}
+
+.frontdesk-widget-kind-icon {
+    display: flex;
+    width: 2.25rem;
+    height: 2.25rem;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.5rem;
+    background-color: var(--gray-100);
+    color: var(--gray-700);
+
+    &:where(.dark, .dark *) {
+        background-color: rgb(255 255 255 / 0.1);
+        color: var(--gray-200);
+    }
+}
+
+.frontdesk-widget-kind-text {
+    display: grid;
+    flex: 1;
+    row-gap: 0.125rem;
+}
+
+.frontdesk-widget-kind-action {
+    font-weight: 500;
+    color: var(--gray-950);
+    text-underline-offset: 2px;
+
+    &:where(.dark, .dark *) {
+        color: white;
+    }
+}
+
+.frontdesk-widget-kind-description {
+    color: var(--gray-500);
+
+    &:where(.dark, .dark *) {
+        color: var(--gray-400);
+    }
+}
+
+.frontdesk-widget-all-kinds {
+    display: flex;
+    align-items: center;
+    column-gap: 0.375rem;
+    margin-top: -0.5rem;
+    border-radius: 0.25rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 500;
+    color: var(--gray-500);
+    outline: none;
+
+    &:where(.dark, .dark *) {
+        color: var(--gray-400);
+    }
+
+    &:hover,
+    &:focus-visible {
+        color: var(--gray-700);
+        text-decoration-line: underline;
+
+        &:where(.dark, .dark *) {
+            color: var(--gray-200);
+        }
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--primary-600);
+        outline-offset: 2px;
+
+        &:where(.dark, .dark *) {
+            outline-color: var(--primary-500);
+        }
+    }
+}
+
+.fi-fo-radio.frontdesk-widget-priorities {
+    margin-top: 0;
+    border: 1px solid var(--gray-200);
+    border-radius: 0.75rem;
+    padding: 0 1.5rem 1rem;
+
+    &:where(.dark, .dark *) {
+        border-color: rgb(255 255 255 / 0.1);
+    }
+}
