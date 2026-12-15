@@ -8,10 +8,11 @@ use Filament\Actions\Contracts\HasActions;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Forms\Components\ViewField;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Group;
-use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
@@ -49,6 +50,12 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
     use WithFileUploads;
 
     private const string WHERE_FIELD = 'details.where';
+
+    private const string WHERE_CHOICE = 'where';
+
+    private const string THIS_PAGE = 'this_page';
+
+    private const string OTHER_PAGE = 'other';
 
     private const array KIND_ICONS = [
         'question' => Heroicon::OutlinedQuestionMarkCircle,
@@ -159,7 +166,11 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
     {
         return Action::make('raiseTicket')
             ->modalHeading(fn (): string => $this->chosenKind()['action'] ?? self::line('form.heading'))
-            ->modalDescription(fn (): ?string => $this->chosenKind() === null ? self::line('form.description') : null)
+            ->modalDescription(fn (): ?string => match (true) {
+                $this->chosenKind() === null => self::line('form.description'),
+                $this->hasScreenshot => self::line('form.screenshot_notice'),
+                default => null,
+            })
             ->modalSubmitActionLabel(self::line('form.send'))
             ->modalSubmitAction(fn (Action $action): Action | false => $this->chosenKind() === null ? false : $action)
             ->slideOver()
@@ -181,14 +192,11 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
      */
     private function initialState(): array
     {
-        $url = $this->page['url'] ?? null;
-        $title = $this->page['page_title'] ?? null;
-
-        return Arr::undot([
+        return [
             'kind' => null,
             'priority' => $this->ticketForm['default_priority'] ?? null,
-            self::WHERE_FIELD => is_string($title) && is_string($url) ? "{$title} ({$url})" : ($url ?? $title),
-        ]);
+            self::WHERE_CHOICE => self::THIS_PAGE,
+        ];
     }
 
     /**
@@ -239,9 +247,6 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
                     ->visible(fn (Get $get): bool => filled($get($form['needed_by']['name'])))
                     ->maxLength($form['needed_by_reason']['max_length'])
                     ->rows(2),
-                Text::make(self::line('form.screenshot_notice'))
-                    ->color('gray')
-                    ->visible(fn (): bool => $this->hasScreenshot),
             ])->visible(fn (Get $get): bool => filled($get('kind'))),
         ];
     }
@@ -259,14 +264,43 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
     /**
      * @param  FormField  $field
      */
-    private function detailField(array $field): Textarea
+    private function detailField(array $field): Textarea | Group
     {
+        if ($field['name'] === self::WHERE_FIELD) {
+            return $this->whereField($field);
+        }
+
         return Textarea::make($field['name'])
             ->label($field['label'])
             ->placeholder($field['prompt'])
             ->required($field['required'])
             ->maxLength($field['max_length'])
             ->rows(3);
+    }
+
+    /**
+     * @param  FormField  $field
+     */
+    private function whereField(array $field): Group
+    {
+        return Group::make([
+            ToggleButtons::make(self::WHERE_CHOICE)
+                ->label($field['label'])
+                ->options([
+                    self::THIS_PAGE => self::line('form.where.this_page'),
+                    self::OTHER_PAGE => self::line('form.where.other'),
+                ])
+                ->grouped()
+                ->required()
+                ->live(),
+            TextInput::make($field['name'])
+                ->hiddenLabel()
+                ->placeholder(self::line('form.where.url_placeholder'))
+                ->url()
+                ->required()
+                ->maxLength(min($field['max_length'] ?? self::MAX_URL_LENGTH, self::MAX_URL_LENGTH))
+                ->visible(fn (Get $get): bool => $get(self::WHERE_CHOICE) === self::OTHER_PAGE),
+        ]);
     }
 
     /**
@@ -279,6 +313,10 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
             $action->halt();
 
             return;
+        }
+
+        if (Arr::pull($data, self::WHERE_CHOICE) === self::THIS_PAGE) {
+            data_set($data, self::WHERE_FIELD, $this->page['url'] ?? null);
         }
 
         $user = filament()->auth()->user();

@@ -88,7 +88,7 @@ function ticketsSent(): array
         ->all();
 }
 
-it("lists frontdesk's kinds first, then shows the chosen kind's fields with a Bug's Where filled in from the page", function (): void {
+it("lists frontdesk's kinds first, then shows the chosen kind's fields with a Bug's Where set to this page", function (): void {
     Http::fake([FORM_URL => Http::response(ticketForm())]);
 
     Livewire::test(RaiseTicket::class)
@@ -97,7 +97,7 @@ it("lists frontdesk's kinds first, then shows the chosen kind's fields with a Bu
         ->assertSchemaStateSet([
             'kind' => null,
             'priority' => 'normal',
-            'details.where' => 'Award 12 · ark (https://ark.test/awards/12)',
+            'where' => 'this_page',
         ])
         ->assertMountedActionModalSee([
             'Raise a ticket', 'Ask a question', 'Report a bug', 'Ask for a change', 'Ask for a feature',
@@ -106,17 +106,18 @@ it("lists frontdesk's kinds first, then shows the chosen kind's fields with a Bu
         ->assertFormFieldHidden('priority')
         ->fillForm(['kind' => 'bug'])
         ->assertMountedActionModalSee([
-            'All kinds', 'What happened', 'Steps to reproduce', 'Where it happened', 'The page, screen or address',
+            'All kinds', 'What happened', 'Steps to reproduce', 'Where it happened', 'This page', 'Other',
             'How urgent is it?', 'Low', 'Urgent', "A live system is broken or work has stopped, and it can't wait.",
             'Needed by',
         ])
-        ->assertFormFieldVisible('details.where')
+        ->assertFormFieldVisible('where')
+        ->assertFormFieldHidden('details.where')
         ->assertFormFieldHidden('details.need')
         ->assertFormFieldHidden('needed_by_reason')
         ->fillForm(['kind' => 'feature'])
         ->assertFormFieldVisible('details.need')
         ->assertFormFieldVisible('details.why')
-        ->assertFormFieldHidden('details.where')
+        ->assertFormFieldHidden('where')
         ->assertFormFieldHidden('details.steps');
 
     Http::assertSent(fn (Request $request): bool => $request->url() === FORM_URL
@@ -173,7 +174,7 @@ it("sends the ticket from the host's server, with the reporter, the page's conte
             'details[what_happened]' => 'The PDF has no names on it.',
             'details[expected]' => "Each winner's name.",
             'details[steps]' => 'Open an award and print its certificates.',
-            'details[where]' => 'Award 12 · ark (https://ark.test/awards/12)',
+            'details[where]' => 'https://ark.test/awards/12',
             'reporter[name]' => 'Pat Quinn',
             'reporter[email]' => 'pat.quinn@example.com',
             'context[url]' => 'https://ark.test/awards/12',
@@ -200,6 +201,29 @@ it("sends only the chosen kind's details", function (): void {
         fn (string $name): bool => str_starts_with($name, 'details'),
         ARRAY_FILTER_USE_KEY,
     )))->toBe(['details[question]']);
+});
+
+it('asks for the URL when the bug happened on another page, and sends that URL', function (): void {
+    Http::fake([FORM_URL => Http::response(ticketForm()), TICKETS_URL => raised()]);
+
+    $widget = Livewire::test(RaiseTicket::class)
+        ->call('open', thePage(), false)
+        ->fillForm([...aBug(), 'where' => 'other'])
+        ->assertFormFieldVisible('details.where')
+        ->callMountedAction()
+        ->assertHasFormErrors(['details.where' => 'required'])
+        ->fillForm(['details' => ['where' => 'the certificates page']])
+        ->callMountedAction()
+        ->assertHasFormErrors(['details.where' => 'url']);
+
+    expect(ticketsSent())->toBe([]);
+
+    $widget->fillForm(['details' => ['where' => 'https://ark.test/certificates']])
+        ->callMountedAction()
+        ->assertActionNotMounted('raiseTicket');
+
+    expect(multipartFields(ticketsSent()[0]))->toMatchArray(['details[where]' => 'https://ark.test/certificates'])
+        ->not->toHaveKey('where');
 });
 
 it('checks the form against the limits frontdesk gave before sending', function (): void {
