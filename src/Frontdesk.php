@@ -14,11 +14,11 @@ use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
 
 /**
- * @phpstan-type FormField array{name: string, label: string, prompt: string|null, required: bool, max_length: int|null}
+ * @phpstan-type FormField array{name: string, label: string, prompt: string|null, required: bool, max_length: int|null, required_with?: string|null}
  * @phpstan-type FormKind array{value: string, action: string, description: string, fields: list<FormField>}
  * @phpstan-type FormPriority array{value: string, label: string, description: string}
  * @phpstan-type ScreenshotLimits array{types: list<string>, extensions: list<string>, max_size: int}
- * @phpstan-type TicketForm array{kinds: list<FormKind>, title: FormField, priorities: list<FormPriority>, default_priority: string, screenshot: ScreenshotLimits}
+ * @phpstan-type TicketForm array{kinds: list<FormKind>, priorities: list<FormPriority>, default_priority: string, needed_by: FormField, needed_by_reason: FormField, screenshot: ScreenshotLimits}
  */
 final readonly class Frontdesk
 {
@@ -110,6 +110,7 @@ final readonly class Frontdesk
             "{$path}.prompt" => ['present', 'nullable', 'string'],
             "{$path}.required" => ['required', 'boolean'],
             "{$path}.max_length" => ['present', 'nullable', 'integer'],
+            "{$path}.required_with" => ['nullable', 'string'],
         ];
 
         return Validator::make(is_array($body) ? $body : [], [
@@ -119,12 +120,13 @@ final readonly class Frontdesk
             'kinds.*.description' => ['required', 'string'],
             'kinds.*.fields' => ['present', 'list'],
             ...$field('kinds.*.fields.*'),
-            ...$field('title'),
             'priorities' => ['required', 'list'],
             'priorities.*.value' => ['required', 'string'],
             'priorities.*.label' => ['required', 'string'],
             'priorities.*.description' => ['required', 'string'],
             'default_priority' => ['required', 'string'],
+            ...$field('needed_by'),
+            ...$field('needed_by_reason'),
             'screenshot' => ['required', 'array'],
             'screenshot.types' => ['required', 'list'],
             'screenshot.types.*' => ['string'],

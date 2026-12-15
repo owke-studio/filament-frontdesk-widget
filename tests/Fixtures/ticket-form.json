@@ -4,7 +4,7 @@
             "value": "question",
             "label": "Question",
             "action": "Ask a question",
-            "description": "Ask for an answer or advice, not a change to a system.",
+            "description": "Ask for an answer or advice.",
             "fields": [
                 {
                     "name": "details.question",
@@ -20,7 +20,7 @@
             "value": "bug",
             "label": "Bug",
             "action": "Report a bug",
-            "description": "A system doesn't behave as it should.",
+            "description": "Something doesn't work as it should.",
             "fields": [
                 {
                     "name": "details.what_happened",
@@ -60,7 +60,7 @@
             "value": "change",
             "label": "Change",
             "action": "Ask for a change",
-            "description": "Alter something a system already does.",
+            "description": "Change how something already works.",
             "fields": [
                 {
                     "name": "details.now",
@@ -84,7 +84,7 @@
             "value": "feature",
             "label": "Feature",
             "action": "Ask for a feature",
-            "description": "Ask for something a system doesn't do yet.",
+            "description": "Ask for something that isn't there yet.",
             "fields": [
                 {
                     "name": "details.need",
@@ -108,7 +108,7 @@
     "title": {
         "name": "title",
         "label": "Title",
-        "prompt": null,
+        "prompt": "Sum it up in a few words",
         "required": true,
         "max_length": 255,
         "required_with": null

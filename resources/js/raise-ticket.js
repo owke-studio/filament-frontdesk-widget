@@ -27,6 +27,8 @@ export default function frontdeskWidgetRaiseTicket() {
         },
 
         async capture() {
+            if (typeof window.frontdeskWidgetSnapdom !== 'function') return null
+
             try {
                 const { snapdom } = await window.frontdeskWidgetSnapdom()
                 const blob = await snapdom.toBlob(document.documentElement, { clip: 'viewport', format: 'png' })

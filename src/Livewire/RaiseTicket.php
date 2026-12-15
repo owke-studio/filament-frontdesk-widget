@@ -5,16 +5,19 @@ namespace OwkeStudio\FilamentFrontdeskWidget\Livewire;
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\ViewField;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -34,6 +37,7 @@ use UnexpectedValueException;
 /**
  * @phpstan-import-type TicketForm from Frontdesk
  * @phpstan-import-type FormField from Frontdesk
+ * @phpstan-import-type FormKind from Frontdesk
  * @phpstan-import-type ScreenshotLimits from Frontdesk
  */
 final class RaiseTicket extends Component implements HasActions, HasSchemas
@@ -46,7 +50,12 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
 
     private const string WHERE_FIELD = 'details.where';
 
-    private const string BUG = 'bug';
+    private const array KIND_ICONS = [
+        'question' => Heroicon::OutlinedQuestionMarkCircle,
+        'bug' => Heroicon::OutlinedBugAnt,
+        'change' => Heroicon::OutlinedPencilSquare,
+        'feature' => Heroicon::OutlinedSparkles,
+    ];
 
     private const int MAX_CONSOLE_ERRORS = 20;
 
@@ -83,19 +92,23 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
         $this->userAgent = (string) request()->userAgent();
     }
 
+    public function hydrate(): void
+    {
+        abort_unless(FrontdeskWidget::get()->isVisible(), 403);
+    }
+
     /**
      * @param  array<array-key, mixed>  $page
      */
     public function open(array $page, bool $hasScreenshot): void
     {
-        abort_unless(FrontdeskWidget::get()->isVisible(), 403);
-
         $this->forgetTicket();
 
         try {
             $this->ticketForm = Frontdesk::fromConfig()->ticketForm();
-        } catch (ConnectionException | RequestException | ValidationException) {
-            $this->notifyFailure(__("frontdesk can't be reached just now. Try again in a minute."));
+        } catch (ConnectionException | RequestException | ValidationException $exception) {
+            report($exception);
+            $this->notifyFailure(self::line('not_opened.title'), self::line('not_opened.body'));
 
             return;
         }
@@ -120,12 +133,6 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
 
     public function updatedScreenshot(): void
     {
-        if (! FrontdeskWidget::get()->isVisible()) {
-            $this->discardScreenshot();
-
-            abort(403);
-        }
-
         if (! ($this->hasScreenshot && $this->screenshotRequested)) {
             $this->discardScreenshot();
 
@@ -151,13 +158,14 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
     public function raiseTicketAction(): Action
     {
         return Action::make('raiseTicket')
-            ->modalHeading(__('Raise a ticket'))
-            ->modalSubmitActionLabel(__('Send'))
+            ->modalHeading(fn (): string => $this->chosenKind()['action'] ?? self::line('form.heading'))
+            ->modalDescription(fn (): ?string => $this->chosenKind() === null ? self::line('form.description') : null)
+            ->modalSubmitActionLabel(self::line('form.send'))
+            ->modalSubmitAction(fn (Action $action): Action | false => $this->chosenKind() === null ? false : $action)
             ->slideOver()
             ->modalWidth(Width::FiveExtraLarge)
-            ->visible(fn (): bool => $this->ticketForm !== []
-                && $this->idempotencyKey !== null
-                && FrontdeskWidget::get()->isVisible())
+            ->closeModalByClickingAway(false)
+            ->visible(fn (): bool => $this->ticketForm !== [] && $this->idempotencyKey !== null)
             ->fillForm(fn (): array => $this->initialState())
             ->schema(fn (Schema $schema): Schema => $schema->inlineLabel()->components($this->formComponents()))
             ->action(fn (array $data, Action $action) => $this->send($data, $action));
@@ -173,19 +181,18 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
      */
     private function initialState(): array
     {
-        $kinds = array_column($this->ticketForm['kinds'] ?? [], 'value');
         $url = $this->page['url'] ?? null;
         $title = $this->page['page_title'] ?? null;
 
         return Arr::undot([
-            'kind' => in_array(self::BUG, $kinds, true) ? self::BUG : null,
+            'kind' => null,
             'priority' => $this->ticketForm['default_priority'] ?? null,
             self::WHERE_FIELD => is_string($title) && is_string($url) ? "{$title} ({$url})" : ($url ?? $title),
         ]);
     }
 
     /**
-     * @return list<Group|TextInput|Radio>
+     * @return list<ViewField|Group>
      */
     private function formComponents(): array
     {
@@ -196,31 +203,57 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
         $form = $this->ticketForm;
 
         return [
-            Radio::make('kind')
+            ViewField::make('kind')
+                ->view('frontdesk-widget::kind-list', [
+                    'kinds' => array_map(fn (array $kind): array => [
+                        ...$kind,
+                        'icon' => self::KIND_ICONS[$kind['value']] ?? Heroicon::OutlinedTicket,
+                    ], $form['kinds']),
+                ])
                 ->hiddenLabel()
                 ->inlineLabel(false)
-                ->options(array_column($form['kinds'], 'action', 'value'))
-                ->descriptions(array_column($form['kinds'], 'description', 'value'))
-                ->columns(4)
+                ->in(array_column($form['kinds'], 'value'))
                 ->required()
                 ->live(),
-            TextInput::make($form['title']['name'])
-                ->label($form['title']['label'])
-                ->placeholder($form['title']['prompt'])
-                ->required($form['title']['required'])
-                ->maxLength($form['title']['max_length']),
-            ...array_map(
-                fn (array $kind): Group => Group::make(array_map($this->detailField(...), $kind['fields']))
-                    ->visible(fn (Get $get): bool => $get('kind') === $kind['value']),
-                $form['kinds'],
-            ),
-            Radio::make('priority')
-                ->label(__('Priority'))
-                ->options(array_column($form['priorities'], 'label', 'value'))
-                ->descriptions(array_column($form['priorities'], 'description', 'value'))
-                ->columns(4)
-                ->required(),
+            Group::make([
+                ...array_map(
+                    fn (array $kind): Group => Group::make(array_map($this->detailField(...), $kind['fields']))
+                        ->visible(fn (Get $get): bool => $get('kind') === $kind['value']),
+                    $form['kinds'],
+                ),
+                Radio::make('priority')
+                    ->label(self::line('form.priority'))
+                    ->options(array_column($form['priorities'], 'label', 'value'))
+                    ->descriptions(array_column($form['priorities'], 'description', 'value'))
+                    ->columns(4)
+                    ->extraAttributes(['class' => 'frontdesk-widget-priorities'])
+                    ->required(),
+                DatePicker::make($form['needed_by']['name'])
+                    ->label($form['needed_by']['label'])
+                    ->required($form['needed_by']['required'])
+                    ->minDate(today())
+                    ->live(),
+                Textarea::make($form['needed_by_reason']['name'])
+                    ->label($form['needed_by_reason']['label'])
+                    ->required(fn (Get $get): bool => $form['needed_by_reason']['required'] || filled($get($form['needed_by']['name'])))
+                    ->visible(fn (Get $get): bool => filled($get($form['needed_by']['name'])))
+                    ->maxLength($form['needed_by_reason']['max_length'])
+                    ->rows(2),
+                Text::make(self::line('form.screenshot_notice'))
+                    ->color('gray')
+                    ->visible(fn (): bool => $this->hasScreenshot),
+            ])->visible(fn (Get $get): bool => filled($get('kind'))),
         ];
+    }
+
+    /**
+     * @return FormKind|null
+     */
+    private function chosenKind(): ?array
+    {
+        $value = $this->getMountedAction()?->getRawData()['kind'] ?? null;
+
+        return Arr::first($this->ticketForm['kinds'] ?? [], fn (array $kind): bool => $kind['value'] === $value);
     }
 
     /**
@@ -264,12 +297,17 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
                 (string) $this->idempotencyKey,
             );
         } catch (RequestException $exception) {
-            $this->notifyFailure($this->refusal($exception));
+            if ($exception->response->status() !== 422) {
+                report($exception);
+            }
+
+            $this->notifyFailure(self::line('not_sent.title'), $this->refusal($exception));
             $action->halt();
 
             return;
-        } catch (ConnectionException | UnexpectedValueException) {
-            $this->notifyFailure(__("frontdesk can't be reached just now. Try again: it won't make a second ticket."));
+        } catch (ConnectionException | UnexpectedValueException $exception) {
+            report($exception);
+            $this->notifyFailure(self::line('not_sent.title'), self::line('not_sent.unreachable'));
             $action->halt();
 
             return;
@@ -277,12 +315,12 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
 
         $notification = Notification::make()
             ->success()
-            ->title(__('Raised :reference', ['reference' => $raised->reference]));
+            ->title(self::line('raised.title', ['reference' => $raised->reference]));
 
         if ($raised->reporterHasAccount && $raised->url !== null) {
             $notification->actions([
                 Action::make('open')
-                    ->label(__('Open in frontdesk'))
+                    ->label(self::line('raised.open'))
                     ->url($raised->url, shouldOpenInNewTab: true),
             ]);
         }
@@ -350,7 +388,7 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
     private function refusal(RequestException $exception): string
     {
         $response = $exception->response;
-        $retry = __("frontdesk couldn't take the ticket just now. Try again: it won't make a second ticket.");
+        $retry = self::line('not_sent.refused');
 
         if ($response->status() !== 422) {
             return $retry;
@@ -365,11 +403,11 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
             : (self::text($response->json('message'), 1000) ?? $retry);
     }
 
-    private function notifyFailure(string $body): void
+    private function notifyFailure(string $title, string $body): void
     {
         Notification::make()
             ->danger()
-            ->title(__("The ticket wasn't sent"))
+            ->title($title)
             ->body($body)
             ->persistent()
             ->send();
@@ -399,6 +437,16 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
                 -self::MAX_CONSOLE_ERRORS,
             ),
         ];
+    }
+
+    /**
+     * @param  array<string, string>  $replace
+     */
+    private static function line(string $key, array $replace = []): string
+    {
+        $line = __("frontdesk-widget::frontdesk-widget.{$key}", $replace);
+
+        return is_string($line) ? $line : $key;
     }
 
     private static function text(mixed $value, int $length): ?string
