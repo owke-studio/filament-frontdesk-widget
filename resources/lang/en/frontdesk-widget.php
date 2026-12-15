@@ -11,6 +11,11 @@ return [
         'all_kinds' => 'All kinds',
         'priority' => 'How urgent is it?',
         'screenshot_notice' => 'A screenshot of this page is sent with the ticket.',
+        'where' => [
+            'this_page' => 'This page',
+            'other' => 'Other',
+            'url_placeholder' => 'https://',
+        ],
         'send' => 'Send',
     ],
 
