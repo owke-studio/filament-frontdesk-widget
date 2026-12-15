@@ -18,7 +18,7 @@ use SensitiveParameter;
  * @phpstan-type FormKind array{value: string, action: string, description: string, fields: list<FormField>}
  * @phpstan-type FormPriority array{value: string, label: string, description: string}
  * @phpstan-type ScreenshotLimits array{types: list<string>, extensions: list<string>, max_size: int}
- * @phpstan-type TicketForm array{kinds: list<FormKind>, title: FormField, priorities: list<FormPriority>, default_priority: string, needed_by: FormField, needed_by_reason: FormField, screenshot: ScreenshotLimits}
+ * @phpstan-type TicketForm array{kinds: list<FormKind>, priorities: list<FormPriority>, default_priority: string, needed_by: FormField, needed_by_reason: FormField, screenshot: ScreenshotLimits}
  */
 final readonly class Frontdesk
 {
@@ -120,7 +120,6 @@ final readonly class Frontdesk
             'kinds.*.description' => ['required', 'string'],
             'kinds.*.fields' => ['present', 'list'],
             ...$field('kinds.*.fields.*'),
-            ...$field('title'),
             'priorities' => ['required', 'list'],
             'priorities.*.value' => ['required', 'string'],
             'priorities.*.label' => ['required', 'string'],

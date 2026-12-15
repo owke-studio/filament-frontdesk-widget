@@ -8,7 +8,6 @@ use Filament\Actions\Contracts\HasActions;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ViewField;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Group;
@@ -217,11 +216,6 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
                 ->required()
                 ->live(),
             Group::make([
-                TextInput::make($form['title']['name'])
-                    ->label($form['title']['label'])
-                    ->placeholder($form['title']['prompt'])
-                    ->required($form['title']['required'])
-                    ->maxLength($form['title']['max_length']),
                 ...array_map(
                     fn (array $kind): Group => Group::make(array_map($this->detailField(...), $kind['fields']))
                         ->visible(fn (Get $get): bool => $get('kind') === $kind['value']),

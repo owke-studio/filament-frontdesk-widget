@@ -61,7 +61,6 @@ function aBug(): array
 {
     return [
         'kind' => 'bug',
-        'title' => 'Certificates print blank',
         'details' => [
             'what_happened' => 'The PDF has no names on it.',
             'expected' => "Each winner's name.",
@@ -104,12 +103,10 @@ it("lists frontdesk's kinds first, then shows the chosen kind's fields with a Bu
             'Raise a ticket', 'Ask a question', 'Report a bug', 'Ask for a change', 'Ask for a feature',
             "Something doesn't work as it should.",
         ])
-        ->assertFormFieldHidden('title')
         ->assertFormFieldHidden('priority')
         ->fillForm(['kind' => 'bug'])
         ->assertMountedActionModalSee([
-            'All kinds', 'Title', 'Sum it up in a few words',
-            'What happened', 'Steps to reproduce', 'Where it happened', 'The page, screen or address',
+            'All kinds', 'What happened', 'Steps to reproduce', 'Where it happened', 'The page, screen or address',
             'How urgent is it?', 'Low', 'Urgent', "A live system is broken or work has stopped, and it can't wait.",
             'Needed by',
         ])
@@ -125,16 +122,6 @@ it("lists frontdesk's kinds first, then shows the chosen kind's fields with a Bu
     Http::assertSent(fn (Request $request): bool => $request->url() === FORM_URL
         && $request->method() === 'GET'
         && $request->hasHeader('Authorization', 'Bearer 1|connected-app-token'));
-});
-
-it("uses frontdesk's prompt as the title's placeholder", function (): void {
-    Http::fake([FORM_URL => Http::response(array_replace_recursive(ticketForm(), ['title' => ['prompt' => 'Say it in a line']]))]);
-
-    Livewire::test(RaiseTicket::class)
-        ->call('open', thePage(), false)
-        ->fillForm(['kind' => 'bug'])
-        ->assertMountedActionModalSee('Say it in a line')
-        ->assertMountedActionModalDontSee('Sum it up in a few words');
 });
 
 it('asks frontdesk for the form once in a few minutes', function (): void {
@@ -182,7 +169,6 @@ it("sends the ticket from the host's server, with the reporter, the page's conte
         ->and($sent->hasFile('screenshot'))->toBeFalse()
         ->and(multipartFields($sent))->toEqualCanonicalizing([
             'kind' => 'bug',
-            'title' => 'Certificates print blank',
             'priority' => 'normal',
             'details[what_happened]' => 'The PDF has no names on it.',
             'details[expected]' => "Each winner's name.",
@@ -205,7 +191,7 @@ it("sends only the chosen kind's details", function (): void {
 
     Livewire::test(RaiseTicket::class)
         ->call('open', thePage(), false)
-        ->fillForm(['kind' => 'question', 'title' => 'Where are certificates kept?', 'details' => ['question' => 'Where?']])
+        ->fillForm(['kind' => 'question', 'details' => ['question' => 'Where?']])
         ->callMountedAction()
         ->assertActionNotMounted('raiseTicket');
 
@@ -221,9 +207,9 @@ it('checks the form against the limits frontdesk gave before sending', function 
 
     Livewire::test(RaiseTicket::class)
         ->call('open', thePage(), false)
-        ->fillForm(['kind' => 'bug', 'title' => str_repeat('a', 256), 'details' => ['what_happened' => '']])
+        ->fillForm(['kind' => 'bug', 'details' => ['what_happened' => '', 'expected' => str_repeat('a', 10001)]])
         ->callMountedAction()
-        ->assertHasFormErrors(['title' => 'max', 'details.what_happened' => 'required'])
+        ->assertHasFormErrors(['details.expected' => 'max', 'details.what_happened' => 'required'])
         ->assertActionMounted('raiseTicket');
 
     expect(ticketsSent())->toBe([]);
@@ -324,7 +310,7 @@ it('keeps the form and what was typed when frontdesk fails, and a retry sends th
         ->fillForm(aBug())
         ->callMountedAction()
         ->assertActionMounted('raiseTicket')
-        ->assertSchemaStateSet(['title' => 'Certificates print blank', 'details.steps' => 'Open an award and print its certificates.'])
+        ->assertSchemaStateSet(['details.steps' => 'Open an award and print its certificates.'])
         ->assertNotDispatched(RaiseTicket::SENT_EVENT);
 
     $error = sentNotifications()->sole();
@@ -368,7 +354,7 @@ it("reports frontdesk's failures to the host, but not a ticket frontdesk refuses
     'the token is refused' => [fn () => Http::response(['message' => 'Unauthenticated.'], 401), RequestException::class],
     'no connection' => [fn () => Http::failedConnection(), ConnectionException::class],
     'a reply without a reference' => [fn () => Http::response([], 201), UnexpectedValueException::class],
-    'frontdesk refuses it' => [fn () => Http::response(['message' => 'Invalid.', 'errors' => ['title' => ['Too long.']]], 422), null],
+    'frontdesk refuses it' => [fn () => Http::response(['message' => 'Invalid.', 'errors' => ['details.what_happened' => ['Too long.']]], 422), null],
 ]);
 
 it("keeps the form when frontdesk can't be reached", function (): void {
@@ -379,7 +365,7 @@ it("keeps the form when frontdesk can't be reached", function (): void {
         ->fillForm(aBug())
         ->callMountedAction()
         ->assertActionMounted('raiseTicket')
-        ->assertSchemaStateSet(['title' => 'Certificates print blank'])
+        ->assertSchemaStateSet(['details.what_happened' => 'The PDF has no names on it.'])
         ->assertNotified("The ticket wasn't sent");
 });
 
