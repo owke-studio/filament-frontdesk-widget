@@ -1,6 +1,6 @@
 <?php
 
-use Illuminate\Foundation\ViteException;
+use Illuminate\Foundation\ViteManifestNotFoundException;
 use Illuminate\Support\Facades\Exceptions;
 use OwkeStudio\FilamentFrontdeskWidget\FrontdeskWidget;
 use Workbench\App\Models\User;
@@ -34,7 +34,7 @@ it('shows the button and reports the missing entry when the host has not built s
 
     get('/admin')->assertOk()->assertSee('aria-label="Raise a ticket"', escape: false);
 
-    Exceptions::assertReported(ViteException::class);
+    Exceptions::assertReported(ViteManifestNotFoundException::class);
 });
 
 it('puts the button in the render hook the panel names', function (): void {

@@ -102,7 +102,7 @@ it("lists frontdesk's kinds first, then shows the chosen kind's fields with a Bu
         ])
         ->assertMountedActionModalSee([
             'Raise a ticket', 'Ask a question', 'Report a bug', 'Ask for a change', 'Ask for a feature',
-            "A system doesn't behave as it should.",
+            "Something doesn't work as it should.",
         ])
         ->assertFormFieldHidden('title')
         ->assertFormFieldHidden('priority')
