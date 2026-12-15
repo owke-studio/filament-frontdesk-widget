@@ -219,7 +219,7 @@ final class RaiseTicket extends Component implements HasActions, HasSchemas
             Group::make([
                 TextInput::make($form['title']['name'])
                     ->label($form['title']['label'])
-                    ->placeholder($form['title']['prompt'] ?? self::line('form.title_placeholder'))
+                    ->placeholder($form['title']['prompt'])
                     ->required($form['title']['required'])
                     ->maxLength($form['title']['max_length']),
                 ...array_map(

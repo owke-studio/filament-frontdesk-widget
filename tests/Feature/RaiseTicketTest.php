@@ -127,7 +127,7 @@ it("lists frontdesk's kinds first, then shows the chosen kind's fields with a Bu
         && $request->hasHeader('Authorization', 'Bearer 1|connected-app-token'));
 });
 
-it("shows frontdesk's own prompt for the title when it sends one", function (): void {
+it("uses frontdesk's prompt as the title's placeholder", function (): void {
     Http::fake([FORM_URL => Http::response(array_replace_recursive(ticketForm(), ['title' => ['prompt' => 'Say it in a line']]))]);
 
     Livewire::test(RaiseTicket::class)
